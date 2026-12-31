@@ -1,0 +1,9 @@
+/target/
+/.tmp/
+/dist/
+*.pdb
+*.exe
+*.zip
+.env
+.env.*
+*.mp4
