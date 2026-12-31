@@ -1,6 +1,6 @@
 [package]
 name = "deskroach"
-version = "1.2.1"
+version = "1.3.0"
 edition = "2021"
 description = "Four species of animated desktop pets for Windows with multi-monitor roaming, breeding and scavenging."
 license = "MIT"
