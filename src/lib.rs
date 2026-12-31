@@ -69,6 +69,7 @@ struct Insect {
     last_brood: u32,
     canvas: i32,
     life_left: f32,
+    digesting: f32,
     feeding: Option<(V, f32)>,
     id: u64,
     trail_wait: f32,
@@ -225,6 +226,8 @@ impl Scene {
         let pose = Pose {
             species,
             flight: 0.0,
+            caught: 0.,
+            bite: 0.,
             center: V(motion.x, motion.y),
             bounds: self.bounds,
             heading: motion.angle,
@@ -242,6 +245,7 @@ impl Scene {
             trail_wait: 0.0,
             life_left: 62.0 + motion.phase / TAU * 31.0 + (i % 6) as f32 * 16.0,
             feeding: None,
+            digesting: 0.,
             motion,
             canvas: pose.size(),
             pose,
@@ -285,6 +289,11 @@ impl Scene {
         }
         let mouse = mouse.filter(|_| self.flee);
         for a in &mut self.animals {
+            a.digesting = (a.digesting - dt).max(0.);
+            a.pose.bite *= (-12. * dt).exp();
+            if a.pose.bite < 0.001 {
+                a.pose.bite = 0.;
+            }
             a.pose.maturity = (a.pose.maturity + dt / a.grow_seconds).min(1.0);
             a.pose.length = a.current_length(scale);
             let p = &mut a.pose;
@@ -305,9 +314,17 @@ impl Scene {
             let m = &mut a.motion;
             let p = &mut a.pose;
             p.bounds = self.bounds;
+            if p.caught > 0. && !self.silk.trapped(a.id) {
+                p.caught = 0.;
+                m.scatter();
+            }
             let previous = m.angle;
             if self.scatter_pending {
                 m.scatter();
+            }
+            if self.silk.trapped(a.id) {
+                p.time += dt;
+                continue;
             }
             if let Some((target, face)) = self.cycle.goal(index, p.length).or(a.feeding) {
                 let target = self
@@ -318,6 +335,10 @@ impl Scene {
             } else if self.silk.owns(a.id) {
                 self.silk
                     .advance(m, p.length, dt, &self.desktop, self.bounds);
+            } else if let Some(target) = self.silk.flyby_target(a.id) {
+                if let Some(waypoint) = self.desktop.route(p.center, target, p.length) {
+                    m.swoop(dt, waypoint, p.length, p.time);
+                }
             } else {
                 m.step(dt, w, h, p.length, mouse);
             }
@@ -334,12 +355,18 @@ impl Scene {
             p.activity += (effort - p.activity) * (1.0 - (-20.0 * dt).exp());
             p.heading = m.angle + 0.024 * m.phase.sin() * p.activity;
         }
+        self.catch_crossing();
         self.scatter_pending = false;
         self.separate(dt);
         for a in &mut self.animals {
             a.pose.center = self.desktop.walkable(V(a.motion.x, a.motion.y));
             a.motion.x = a.pose.center.0;
             a.motion.y = a.pose.center.1;
+            if a.pose.bite > 0. {
+                let p = &mut a.pose;
+                p.center = p.center
+                    + V::angle(p.heading) * (p.length * p.bite * 0.026 * (p.time * 24.).sin());
+            }
             if a.feeding.is_some() && a.motion.speed < a.pose.length * 0.25 {
                 let bite = (a.pose.time * 28.0).sin();
                 a.pose.center =
@@ -363,10 +390,14 @@ impl Scene {
                 if dist2 > (a.pose.length + b.pose.length).powi(2) * 0.38 {
                     continue;
                 }
-                let fixed_a =
-                    self.cycle.is_partner(i) || a.feeding.is_some() || self.silk.owns(a.id);
-                let fixed_b =
-                    self.cycle.is_partner(j) || b.feeding.is_some() || self.silk.owns(b.id);
+                let fixed_a = self.cycle.is_partner(i)
+                    || a.feeding.is_some()
+                    || self.silk.owns(a.id)
+                    || self.silk.trapped(a.id);
+                let fixed_b = self.cycle.is_partner(j)
+                    || b.feeding.is_some()
+                    || self.silk.owns(b.id)
+                    || self.silk.trapped(b.id);
                 if fixed_a && fixed_b {
                     continue;
                 }

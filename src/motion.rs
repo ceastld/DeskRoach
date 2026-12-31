@@ -96,6 +96,33 @@ impl Motion {
         self.flee(direction);
     }
 
+    // A longer, wavering flight toward an edge. Bank into the new heading
+    // instead of snapping to it, and keep flying at the point of impact.
+    pub fn swoop(&mut self, dt: f32, target: V, len: f32, time: f32) {
+        let steps = (dt * 120.).ceil().max(1.);
+        let h = dt / steps;
+        for i in 0..steps as u32 {
+            let d = target - V(self.x, self.y);
+            let distance = d.dot(d).sqrt();
+            let t = time + i as f32 * h;
+            let drift =
+                (0.4 * (t * 9.).sin() + 0.23 * (t * 16.).cos()) * (distance / (len * 9.)).min(1.);
+            let error = wrap(d.1.atan2(d.0) + drift - self.angle);
+            let turn = error.clamp(-17. * h, 17. * h);
+            self.angle = wrap(self.angle + turn);
+            let speed = (len * 17. + (distance * 0.68).min(len * 32.)) * error.cos().max(0.);
+            self.speed += (speed - self.speed) * (1. - (-25. * h).exp());
+            let step = distance.min(self.speed * h);
+            let v = V::angle(self.angle) * step;
+            self.x += v.0;
+            self.y += v.1;
+            self.advance_gait(step, turn, len, h);
+        }
+        self.aim = self.angle;
+        self.mode = Mode::Roam;
+        self.time_left = 0.;
+    }
+
     // Follow a designated meeting point with the same foot cadence as normal
     // walking. The final change of heading is made only once the body arrives.
     pub fn meet(&mut self, dt: f32, size: (f32, f32, f32), target: V, face: f32) {
@@ -224,7 +251,7 @@ impl Motion {
         self.veer_time = 0.0;
     }
 
-    fn rest(&mut self, duration: f32) {
+    pub fn rest(&mut self, duration: f32) {
         self.mode = Mode::Rest;
         self.pace = 0.0;
         self.time_left = duration;

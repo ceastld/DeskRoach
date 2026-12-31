@@ -1,6 +1,6 @@
 # Windows x64 release with the C runtime linked in and machine-local build
 # paths remapped in Rust panic messages. Run from a Visual Studio / SDK host.
-param([switch]$SpiderPreview, [switch]$InsectPreview)
+param([switch]$SpiderPreview, [switch]$InsectPreview, [switch]$HuntPreview)
 
 $ErrorActionPreference = 'Stop'
 $oldFlags = $env:CARGO_ENCODED_RUSTFLAGS
@@ -11,10 +11,11 @@ try {
         if ($root) { $flags += "--remap-path-prefix=$root=/build" }
     }
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
-    if ($SpiderPreview -and $InsectPreview) { throw 'Choose a single preview.' }
+    if (@($SpiderPreview, $InsectPreview, $HuntPreview).Where({ $_ }).Count -gt 1) { throw 'Choose a single preview.' }
     $features = @()
     if ($SpiderPreview) { $features += '--features', 'spider-preview' }
     if ($InsectPreview) { $features += '--features', 'insect-preview' }
+    if ($HuntPreview) { $features += '--features', 'hunt-preview' }
     cargo build --release --locked --bin deskroach @features
     if ($LASTEXITCODE) { throw 'Cargo release build failed.' }
     $exe = Get-Item -LiteralPath 'target/release/deskroach.exe'

@@ -49,19 +49,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let still = args.get(4).map_or(Ok(0), |v| v.parse::<usize>())?;
     let mut scene = Scene::new(seed);
     let mode = args.get(5).map_or("roach", String::as_str);
+    // Frame only the chosen display corner in the close-up. A full-size
+    // virtual desktop lets us render at 400% without enlarging any pixels.
+    let (width, height) = if mode == "hunt" {
+        (2 * W, 2 * H)
+    } else {
+        (W, H)
+    };
+    let tick = |s: &mut Scene| s.tick(1. / 60., width as f32, height as f32, scale, None);
     match mode {
         "mixed" => scene.select(None),
         "spider" => scene.select(Some(deskroach::Species::Spider)),
-        "web" => {
+        "web" | "hunt" => {
             scene.select(Some(deskroach::Species::Spider));
             scene.set_count(1);
             scene.weave_now();
+            if mode == "hunt" {
+                for _ in 0..60 * 36 {
+                    tick(&mut scene);
+                    if scene.can_release_fly() {
+                        break;
+                    }
+                }
+                assert!(scene.can_release_fly(), "no finished web");
+            }
         }
         "ant" => scene.select(Some(deskroach::Species::Ant)),
         "fly" => scene.select(Some(deskroach::Species::Fly)),
         "meal" => scene.set_breeding(false),
         "roach" => {}
-        _ => return Err("Use roach, mixed, spider, web, ant, fly or meal".into()),
+        _ => return Err("Use roach, mixed, spider, web, hunt, ant, fly or meal".into()),
     }
     let mut output = if path.ends_with(".mp4") {
         Some(
@@ -102,7 +119,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bg = backdrop();
     let mut out = bg.clone();
     let mut buf = Vec::new();
-    let duration = if mode == "web" { 36 } else { 13 };
+    let duration = match mode {
+        "web" => 36,
+        "hunt" => 8,
+        _ => 13,
+    };
     for frame in 0..if output.is_some() {
         60 * duration
     } else {
@@ -111,21 +132,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if frame == 84 && mode == "meal" {
             scene.expire_one();
         }
-        scene.tick(1.0 / 60.0, W as f32, H as f32, scale, None);
+        if frame == 54 && mode == "hunt" {
+            scene.release_fly();
+        }
+        tick(&mut scene);
         if output.is_none() && frame != still {
             continue;
         }
         out.copy_from_slice(&bg);
+        let mut left = 0;
         if let Some((n, _)) = scene.web_layer() {
             buf.resize((n * n) as usize, 0);
             let (x, y) = scene.paint_web(&mut buf);
-            overlay(&mut out, x, y, n, &buf);
+            if x > 0 {
+                left = width - W;
+            }
+            overlay(&mut out, x - left, y, n, &buf);
         }
         for i in 0..scene.layers() {
             let n = scene.size(i);
             buf.resize((n * n) as usize, 0);
             let (x, y) = scene.paint(i, &mut buf);
-            overlay(&mut out, x, y, n, &buf);
+            overlay(&mut out, x - left, y, n, &buf);
         }
         if let Some(child) = &mut output {
             child.stdin.as_mut().unwrap().write_all(&out)?;

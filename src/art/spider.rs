@@ -130,12 +130,34 @@ impl Leg {
             0.
         };
         let splay = (noise(83 + i) - 0.5) * 0.098;
-        let lift = 0.094 * air + probe * 0.41;
+        let mut lift = 0.094 * air + probe * 0.41;
         let drift = V(dx + probe - side * p.lag * 0.054, splay - lift * 0.75);
-        let ankle = rest + drift;
+        let mut ankle = rest + drift;
+        let mut toe = tip + drift + V(-lift * 0.17, splay * 0.55 - lift * 0.15);
+        if p.bite > 0.0 && n < 2 {
+            // Brace with the second pair while the first pair alternates
+            // between gripping and drawing the bundle towards the palps.
+            let (reach, close) = grip(p, side);
+            let (wrist, end, rise) = if n == 0 {
+                (
+                    V(0.731 + 0.081 * reach, 0.313 - 0.042 * close),
+                    V(0.789 + 0.118 * reach, 0.140 - 0.075 * close),
+                    0.085 + 0.046 * reach,
+                )
+            } else {
+                (
+                    V(0.623 + 0.018 * reach, 0.674),
+                    V(0.827 + 0.029 * reach, 0.704),
+                    0.008,
+                )
+            };
+            let weight = p.bite;
+            ankle = ankle + (wrist - ankle) * weight;
+            toe = toe + (end - toe) * weight;
+            lift += (rise - lift) * weight;
+        }
         let (knee, high) = hinge(root, knee, rest, ankle, lift);
         let cap = knee + (ankle - knee) * 0.235;
-        let toe = tip + drift + V(-lift * 0.17, splay * 0.55 - lift * 0.15);
         let metatarsus = ankle + (toe - ankle) * 0.655;
         Self {
             points: [root, knee, cap, ankle, metatarsus, toe].map(|q| V(q.0, side * q.1)),
@@ -281,13 +303,32 @@ fn coat(c: &mut Canvas, p: &Pose, level: &Level, center: V, radius: V, abdomen: 
     }
 }
 
+// Outward, down, then in. The two sides are staggered so one tarsus can
+// keep holding while the other changes its purchase on the silk.
+fn grip(p: &Pose, side: f32) -> (f32, f32) {
+    let t = p.time;
+    let stroke = 10.34 * t + 0.64 * (4.37 * t).sin() + side * 1.37;
+    let (reach, angle) = stroke.sin_cos();
+    (reach, 0.5 - 0.5 * angle)
+}
+
 fn palps(c: &mut Canvas, p: &Pose, level: &Level) {
     for side in [-1., 1.] {
         let t = p.time * (4.5 + 0.71 * side) + side;
         let flick = t.sin() * 0.023 * (0.3 + (t * 0.19).cos().max(0.));
         let root = V(0.393, side * 0.066);
-        let joint = V(0.475, side * (0.110 + flick));
-        let tip = V(0.577 + flick, side * (0.068 + flick));
+        let mut joint = V(0.475, side * (0.110 + flick));
+        let mut tip = V(0.577 + flick, side * (0.068 + flick));
+        let (reach, close) = grip(p, side);
+        let snap = (18.4 * p.time + 0.53 * (5.8 * p.time).sin() + 0.48 * side).sin();
+        let bite = p.bite;
+        joint = joint + (V(0.507 + 0.021 * reach, side * (0.142 - 0.037 * close)) - joint) * bite;
+        tip = tip
+            + (V(
+                0.632 + 0.039 * reach + 0.018 * snap,
+                side * (0.095 - 0.056 * close),
+            ) - tip)
+                * bite;
         cast(c, joint, tip, (0.096, 0.024), 0.032);
         c.stroke(root, joint, 0.035, 0.027, 0x412c1d, 1.);
         let radius = 0.036 * c.length;
@@ -307,14 +348,27 @@ fn palps(c: &mut Canvas, p: &Pose, level: &Level) {
                 (rgb(shade(red), shade(green), shade(blue)), opacity)
             },
         );
-        c.stroke(
-            V(0.448, side * 0.031),
-            V(0.518, side * 0.028),
-            0.038,
-            0.019,
-            INK,
-            1.,
+        let jaw = V(
+            0.518 + bite * (0.031 + 0.013 * snap),
+            side * (0.028 + bite * (0.012 - 0.009 * snap)),
         );
+        c.stroke(V(0.448, side * 0.031), jaw, 0.038, 0.019, INK, 1.);
+        if bite > 0.0 {
+            let bend = jaw + V(0.032 + 0.009 * reach, -0.009 * side) * bite;
+            let hook = bend + V(0.015, -side * (0.022 + 0.009 * snap)) * bite;
+            c.stroke(jaw, bend, 0.021, 0.014, 0x311b0d, bite);
+            c.stroke(bend, hook, 0.014, 0.002, 0x1b0d08, bite);
+            let bright = key(c) * 0.008;
+            c.stroke(
+                jaw + bright,
+                bend + bright,
+                0.006,
+                0.003,
+                0xb38653,
+                bite * 0.77,
+            );
+            c.stroke(tip, tip + V(0.017, -0.029 * side), 0.015, 0.004, INK, bite);
+        }
     }
 }
 

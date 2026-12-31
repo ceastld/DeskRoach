@@ -10,6 +10,7 @@ build = "build.rs"
 [features]
 spider-preview = []
 insect-preview = []
+hunt-preview = []
 
 [dependencies]
 png = "0.17.16"

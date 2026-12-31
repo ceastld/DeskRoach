@@ -149,6 +149,8 @@ mod tests {
             let mut p = Pose {
                 species,
                 flight: 0.,
+                caught: 0.,
+                bite: 0.,
                 center: V(0., 0.),
                 bounds: V(800., 600.),
                 heading: 0.,

@@ -3,6 +3,9 @@
 use super::raster::{blend, V};
 use crate::motion::Rng;
 
+const REFERENCE_SIDE: f32 = 184.;
+const SPIRAL_RADIUS: f32 = 0.24;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Frame,
@@ -37,6 +40,42 @@ pub(crate) struct Mesh {
     pub passes: Vec<Pass>,
     pub hub: V,
     pub displacement: V,
+}
+
+// Earliest time at which a moving disk touches the segment [a, b].
+// Sweep the center against the side of the capsule, then its round ends.
+fn entry(from: V, travel: V, radius: f32, a: V, b: V) -> f32 {
+    let edge = b - a;
+    let len2 = edge.dot(edge);
+    let rel = from - a;
+    let closest = rel - edge * (rel.dot(edge) / len2.max(1e-16)).clamp(0., 1.);
+    if closest.dot(closest) <= radius * radius {
+        return 0.;
+    }
+    let speed2 = travel.dot(travel);
+    if speed2 == 0. {
+        return f32::INFINITY;
+    }
+    let normal = edge.perp();
+    let height = rel.dot(normal);
+    let rate = travel.dot(normal);
+    let gap = height.abs() - radius * len2.sqrt();
+    if gap >= 0. && height * rate < 0. {
+        let t = gap / rate.abs();
+        let u = (rel + travel * t).dot(edge);
+        if (0.0..=len2).contains(&u) {
+            return t;
+        }
+    }
+    let mut first = f32::INFINITY;
+    for q in [a - from, b - from] {
+        let along = q.dot(travel);
+        let chord2 = radius * radius * speed2 - q.dot(travel.perp()).powi(2);
+        if along > 0. && chord2 >= 0. {
+            first = first.min((along - chord2.sqrt()).max(0.) / speed2);
+        }
+    }
+    first
 }
 
 impl Mesh {
@@ -144,6 +183,50 @@ impl Mesh {
         }
     }
 
+    /// First contact with a capture thread, in unmirrored corner coordinates.
+    /// Return the fly's center, not the nearest point on the thread.
+    pub fn snag(&self, from: V, to: V, radius: f32) -> Option<V> {
+        let radius = radius.max(0.) + SPIRAL_RADIUS / REFERENCE_SIDE;
+        let travel = to - from;
+        let mut first = f32::INFINITY;
+        for line in &self.passes {
+            if line.kind != Kind::Spiral {
+                continue;
+            }
+            let a = line.a + self.displacement * line.pull.0;
+            let b = line.b + self.displacement * line.pull.1;
+            // Reject distant strands before evaluating the curved centerline.
+            let pad = radius + line.bow.0.abs() + line.bow.1.abs();
+            if a.0.min(b.0) > from.0.max(to.0) + pad
+                || a.0.max(b.0) < from.0.min(to.0) - pad
+                || a.1.min(b.1) > from.1.max(to.1) + pad
+                || a.1.max(b.1) < from.1.min(to.1) - pad
+            {
+                continue;
+            }
+            let d = b - a;
+            if d.dot(d) < (0.2 / REFERENCE_SIDE).powi(2) {
+                continue;
+            }
+            let normal = d.unit().perp();
+            let sag = line.bow.dot(normal);
+            // The painter measures sag perpendicular to the displaced chord.
+            // A quadratic split into N chords has error at most |sag| / N².
+            let steps = (sag.abs() / 0.00025).sqrt().ceil().max(1.) as usize;
+            let mut start = a;
+            for j in 1..=steps {
+                let t = j as f32 / steps as f32;
+                let end = a + d * t + normal * (sag * 4. * t * (1. - t));
+                first = first.min(entry(from, travel, radius, start, end));
+                if first == 0. {
+                    return Some(from);
+                }
+                start = end;
+            }
+        }
+        (first <= 1.).then(|| from + travel * first)
+    }
+
     // The free strand follows the spinnerets. Once tied off, its slack is
     // fixed, so the mesh does not shimmer as its owner moves away.
     pub fn paint(
@@ -163,7 +246,7 @@ impl Mesh {
                 if sign.1 > 0. { v.1 } else { 1. - v.1 },
             ) * side
         };
-        let scale = (side / 184.).clamp(0.8, 3.);
+        let scale = (side / REFERENCE_SIDE).clamp(0.8, 3.);
         for (i, line) in self
             .passes
             .iter()
@@ -195,7 +278,7 @@ impl Mesh {
             let width = match line.kind {
                 Kind::Frame => 0.38,
                 Kind::Spoke => 0.29,
-                _ => 0.24,
+                _ => SPIRAL_RADIUS,
             };
             let r = width * scale;
             let offset = V(0.37, 0.52).dot(normal) * scale;
@@ -237,6 +320,88 @@ impl Mesh {
                 }
                 start = end;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thread(a: V, b: V) -> Pass {
+        Pass {
+            a,
+            b,
+            bow: V::default(),
+            pull: V::default(),
+            kind: Kind::Spiral,
+            glint: 0.5,
+        }
+    }
+
+    fn mesh(passes: Vec<Pass>) -> Mesh {
+        Mesh {
+            passes,
+            hub: V::default(),
+            displacement: V::default(),
+        }
+    }
+
+    #[test]
+    fn flight_hits_the_first_strand_in_either_direction() {
+        let net = mesh(vec![
+            thread(V(0.75, 0.3), V(0.75, 0.7)),
+            thread(V(0.25, 0.3), V(0.25, 0.7)),
+        ]);
+        let (a, b) = (V(-0.5, 0.5), V(1.5, 0.5));
+        let pad = 0.02 + SPIRAL_RADIUS / REFERENCE_SIDE;
+        let left = net.snag(a, b, 0.02).unwrap();
+        let right = net.snag(b, a, 0.02).unwrap();
+        assert!((left.0 - (0.25 - pad)).abs() < 0.00001);
+        assert!((right.0 - (0.75 + pad)).abs() < 0.00001);
+        assert!(net.snag(a, V(0.22, 0.5), 0.02).is_none());
+    }
+
+    #[test]
+    fn a_wing_can_brush_the_endpoint_of_a_parallel_strand() {
+        let net = mesh(vec![thread(V(0.25, 0.20), V(0.75, 0.20))]);
+        let a = V(0.1, 0.23);
+        let b = V(0.9, 0.23);
+        assert!(net.snag(a, b, 0.02).is_none());
+        let hit = net.snag(a, b, 0.04).unwrap();
+        let r = 0.04 + SPIRAL_RADIUS / REFERENCE_SIDE;
+        let x = 0.25 - (r * r - 0.03 * 0.03).sqrt();
+        assert!((hit.0 - x).abs() < 0.00001 && hit.1 == a.1);
+        let inside = V(0.4, 0.23);
+        assert_eq!(net.snag(inside, b, 0.04).unwrap().0, inside.0);
+    }
+
+    #[test]
+    fn contact_follows_the_displaced_quadratic_not_its_chord() {
+        let mut strand = thread(V(0.1, 0.2), V(0.9, 0.2));
+        strand.pull = V(0., 1.);
+        strand.bow = V(0., 0.08);
+        let mut net = mesh(vec![strand]);
+        let old = V(0.5, 0.28);
+        assert!(net.snag(old, old, 0.).is_some());
+        assert!(net.snag(V(0.5, 0.2), V(0.5, 0.25), 0.).is_none());
+        net.displacement = V(0., 0.2);
+        assert!(net.snag(old, old, 0.01).is_none());
+        let normal = V(-0.2, 0.8).unit();
+        let midpoint = V(0.5, 0.3) + normal * (0.08 * normal.1);
+        assert!(net.snag(midpoint, midpoint, 0.).is_some());
+    }
+
+    #[test]
+    fn the_frame_bare_spokes_and_open_hub_do_not_catch_flies() {
+        for seed in 0..20 {
+            let net = Mesh::new(seed);
+            let rim = net.passes[0].a;
+            let along_spoke = rim + (net.hub - rim) * 0.3;
+            assert!(net.snag(rim, along_spoke, 0.012).is_none());
+            assert!(net.snag(net.hub, net.hub, 0.006).is_none());
+            assert!(net.snag(V(0.66, 0.71), V(0.8, 0.85), 0.015).is_none());
+            assert!(net.snag(along_spoke, net.hub, 0.012).is_some());
         }
     }
 }

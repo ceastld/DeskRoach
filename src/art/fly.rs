@@ -121,6 +121,31 @@ impl Leg {
         knee = mix(knee, hip + V(0.035 - 0.060 * pair as f32, 0.127), fold);
         ankle = mix(ankle, knee + V(-0.17, 0.012 + 0.023 * side * p.lag), fold);
         toe = mix(toe, ankle + V(-0.101, -0.052), fold);
+        if p.caught >= 1.0 {
+            // The thorax is pinned. Each free foot kicks independently until
+            // its pair is tucked against the flank under the next turn of silk.
+            let j = pair as f32;
+            let bound = ease((p.caught - 1.0 - 0.084 * (2.0 - j) + 0.035 * side) * 1.53);
+            let t = p.time;
+            let pulse = 0.69 + 0.31 * (8.2 * t + side * 2.4 + j).sin();
+            let kick =
+                t * (27.2 + 3.41 * j + 1.63 * side) + 1.17 * (10.8 * t + j + side).sin() + 2.5 * j;
+            let (out, up) = kick.sin_cos();
+            let reach = rest + V(0.145 * out, 0.106 * up + 0.024) * pulse;
+            let curl = V(0.405 - 0.313 * j, 0.151 + 0.034 * (1.0 - (j - 1.0).abs()));
+            ankle = mix(reach, curl, bound);
+            knee = mix(
+                joint(hip, bend, rest, reach, 0.42 * (1.0 - up)),
+                V(0.319 - 0.207 * j, 0.198),
+                bound,
+            );
+            toe = mix(
+                reach + tip + V(0.043 * up, -0.059 * out),
+                curl + V(-0.076, -0.061),
+                bound,
+            );
+            raised = (0.14 + 0.094 * out) * pulse * (1.0 - bound);
+        }
         Self {
             joints: [hip, knee, ankle, toe].map(|v| V(v.0, v.1 * side)),
             heights: [0.094, 0.131 + raised * 0.37, 0.016 + raised, 0.003 + raised],
@@ -326,15 +351,26 @@ fn exposure(c: &mut Canvas, base: V, axis: V, normal: V, flight: f32, beat: f32)
 }
 
 fn wing(c: &mut Canvas, p: &Pose, side: f32) {
-    let f = p.flight;
     let t = p.time;
     let base = V(0.110, 0.165 * side);
-    let phase = t * TAU * 12.51 + 0.63 * (13.3 * t).sin() + 0.28 * p.lag * side;
+    let pinned = p.caught >= 1.0;
+    let bind = ease((p.caught - 1.0 + 0.049 * side) * 1.48);
+    let phase = if pinned {
+        t * (62.3 + side * 6.87) + 1.6 * (13.7 * t).sin() + side * 0.42
+    } else {
+        t * TAU * 12.51 + 0.63 * (13.3 * t).sin() + 0.28 * p.lag * side
+    };
+    let f = if pinned {
+        let burst = 0.5 + 0.5 * (9.4 * t + side * 1.61 + 0.74 * (4.9 * t).sin()).cos();
+        (0.16 + 0.23 * p.flight + 0.58 * burst) * (1.0 - bind)
+    } else {
+        p.flight
+    };
     let (beat, velocity) = phase.sin_cos();
     let flick = (4.13 * t + side * 0.93).sin().max(0.0).powi(16);
     let settle = 0.012 * (3.63 * t + side * 1.36).sin() + 0.086 * flick * (1.0 - p.activity);
-    let rest = 0.212 + 0.016 * side + settle;
-    let sweep = rest + (1.29 - rest) * f + side * 0.11 * p.lag;
+    let rest = (0.212 + 0.016 * side + settle) * (1.0 - bind) - 0.062 * bind;
+    let sweep = rest + (1.29 - rest) * f + side * 0.11 * p.lag * (1.0 - bind);
     let direction = |a: f32| {
         let (s, k) = a.sin_cos();
         (V(-k, side * s), V(s, side * k))
@@ -345,8 +381,8 @@ fn wing(c: &mut Canvas, p: &Pose, side: f32) {
         exposure(c, base, ax, n, f, beat);
     }
     let (ax, n) = direction(sweep + 0.53 * f * beat);
-    let span = ax * (0.909 - 0.065 * f * velocity.abs());
-    let foreshorten = 1.0 - f * (0.19 + 0.39 * velocity.abs());
+    let span = ax * (0.909 - 0.065 * f * velocity.abs() - 0.15 * bind);
+    let foreshorten = 1.0 - f * (0.19 + 0.39 * velocity.abs()) - 0.32 * bind;
     let chord = n * foreshorten;
     let px = c.length * foreshorten;
     let light = key(c);
@@ -411,16 +447,106 @@ fn wing(c: &mut Canvas, p: &Pose, side: f32) {
     );
 }
 
+// A translucent winding is laid in two directions over a rounded bundle.
+// The outer turn reaches the abdomen first, then the head. Filaments stay
+// registered to the fly even when the whole web is oscillating.
+fn wrapping(c: &mut Canvas, progress: f32) {
+    if progress <= 0.0 {
+        return;
+    }
+    let light = key(c);
+    let px = c.length;
+    let origin = c.screen(V(-0.062, 0.0));
+    patch(c, origin, V(0.644, 0.0), V(0.0, 0.284), |x, y| {
+        let width = 1.0 - 0.052 * x + 0.014 * (x * 27.0 + 3.2 * y).sin();
+        let d = 1.0 - x * x - (y / width).powi(2);
+        if d <= 0.0 {
+            return (0, 0.0);
+        }
+        let height = d.sqrt();
+        let sweep = x + 0.12 + 0.09 * y - 0.08 * height;
+        let lay = ease(6.2 * (progress - 0.715 * sweep.abs()));
+        if lay <= 0.0 {
+            return (0, 0.0);
+        }
+        let sun = 0.66 * height + 0.29 * light.0 * x + 0.48 * light.1 * y;
+        let highlight = (1.0 + 22.0 * (sun - 0.83).powi(2)).recip();
+        let layers = ease(1.39 * progress);
+        // Light through the loose weave leaves a readable dark core before
+        // the last turns, and a silver rim even against a bright desktop.
+        let veil = (0.16 + 0.65 * layers) * lay * ease(d * px * 0.158);
+        let detail = ((px - 26.0) * 0.014).clamp(0.0, 1.0);
+        let grain = detail
+            * (0.56 * (153.0 * sweep + 11.0 * y).sin()
+                + 0.44 * (108.0 * x - 61.0 * y + 9.0 * height).sin());
+        let v = 96.0 + 104.0 * sun + 26.0 * highlight + 18.0 * grain;
+        (rgb(v + 3.0, v + 11.0, v + 18.0), veil)
+    });
+    // Arc lengths and slopes differ between wraps. Grow the newest arc
+    // from its attachment point rather than fading in a complete stripe.
+    for i in 0..22 {
+        let part = (progress * 22.0 - i as f32).clamp(0.0, 1.0);
+        if part <= 0.0 {
+            break;
+        }
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let u = (i as f32 * 0.4127 + 0.43).fract();
+        let spread = 0.068 + 0.742 * ease(i as f32 / 22.0);
+        let mid = side * spread + 0.166 * (u - 0.5) - 0.062;
+        let skew = (0.122 + 0.31 * (i as f32 * 2.11).sin().abs()) * (1.0 - spread * 0.55);
+        let bow = 0.108 * (1.62 * i as f32).cos();
+        let at = |q: f32| {
+            let x = (mid + q * skew + bow * (1.0 - q * q)).clamp(-0.985, 0.985);
+            V(
+                -0.062 + 0.638 * x,
+                side * q * (0.285 - 0.015 * x) * (1.0 - x * x).sqrt(),
+            )
+        };
+        let n = if px > 110.0 { 9 } else { 4 };
+        let mut start = at(-1.0);
+        let r = 0.0053 + 0.0037 * u;
+        for j in 1..=n {
+            let t = j as f32 / n as f32;
+            let end = at(2.0 * t.min(part) - 1.0);
+            let shine = 0.56 + 0.23 * (t * 3.8 + u * 2.0).sin();
+            let shift = V(0.006, 0.013);
+            c.stroke(start + shift, end + shift, r * 1.4, r * 1.4, 0x32414d, 0.23);
+            c.stroke(start, end, r, r, 0xe9f5ff, shine);
+            start = end;
+            if t >= part {
+                break;
+            }
+        }
+    }
+}
+
 pub(super) fn draw(c: &mut Canvas<'_>, p: &Pose) {
+    if p.caught >= 3.0 {
+        return;
+    }
+    let pinned = p.caught >= 1.0;
+    let bind = (p.caught - 1.0).clamp(0.0, 1.0);
+    let meal = ease(p.caught - 2.0);
+    let original = c.length;
+    c.length *= 1.0 - 0.89 * meal;
     let t = p.time;
-    let idle = (1.0 - p.flight) * (1.0 - p.activity).powi(2);
+    let idle = if pinned {
+        0.0
+    } else {
+        (1.0 - p.flight) * (1.0 - p.activity).powi(2)
+    };
     let grooming = idle
         * ease(0.91 + 1.5 * (3.26 * t + 0.61 * (1.57 * t).sin()).sin() + 0.47 * (6.9 * t).cos());
     let legs: [Leg; 6] =
         std::array::from_fn(|i| Leg::new(p, if i < 3 { -1.0 } else { 1.0 }, i % 3, grooming));
-    shadow(c, p.flight);
+    let height = if pinned {
+        0.09 + 0.028 * p.flight
+    } else {
+        p.flight
+    };
+    shadow(c, height);
     for leg in &legs {
-        leg.shadow(c, p.flight);
+        leg.shadow(c, height);
     }
     for leg in &legs {
         leg.segment(c, 0);
@@ -438,6 +564,26 @@ pub(super) fn draw(c: &mut Canvas<'_>, p: &Pose) {
         if leg.wipe >= 0.04 {
             leg.segment(c, 1);
             leg.segment(c, 2);
+        }
+    }
+    if pinned {
+        // A couple of fine snags precede the dense silk laid by the spider.
+        for (a, b) in [
+            (V(-0.47, -0.19), V(0.31, 0.27)),
+            (V(-0.39, 0.26), V(0.208, -0.244)),
+        ] {
+            c.stroke(a, b, 0.008, 0.006, 0xdbeaf3, 0.59);
+        }
+        wrapping(c, bind);
+    }
+    c.length = original;
+    if p.caught > 2.62 {
+        // This DIB is dedicated to this fly. Fade all premultiplied
+        // channels together so the final subpixel remnant leaves no halo.
+        let k = (256.0 * ease((3.0 - p.caught) / 0.38)).round() as u32;
+        let pair = |v: u32| (((v & 0x00ff00ff) * k + 0x00800080) >> 8) & 0x00ff00ff;
+        for v in c.pixels.iter_mut().filter(|v| **v != 0) {
+            *v = pair(*v) | (pair(*v >> 8) << 8);
         }
     }
 }

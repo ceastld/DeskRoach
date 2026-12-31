@@ -10,7 +10,11 @@ impl Scene {
         self.species.map_or("混养", Species::label)
     }
     pub fn can_add(&self) -> bool {
-        self.animals.len() == self.count && self.bounds.0 > 0.0 && self.count < self.limit.min(24)
+        // Filling the very last slot would discard a meeting or a live nest.
+        let reserved = usize::from(self.manual || !matches!(self.cycle, Cycle::Waiting(_)));
+        self.animals.len() == self.count
+            && self.bounds.0 > 0.0
+            && self.count + reserved < self.limit.min(24)
     }
     pub fn add_one(&mut self, kind: Species) {
         if !self.can_add() {
@@ -56,7 +60,7 @@ impl Scene {
         }
         let mut seen = [false; 4];
         for a in &self.animals {
-            if a.pose.maturity < 1.0 {
+            if a.pose.maturity < 1.0 || self.silk.reserved_fly(a.id) {
                 continue;
             }
             let k = a.pose.species as usize;

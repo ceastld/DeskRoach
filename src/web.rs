@@ -1,6 +1,8 @@
 //! A single corner web on a separate transparent layer. The owner is a
 //! stable insect ID, because removing a cockroach can change every index.
 use super::{art::silk::Mesh, desktop::Desktop, motion::Motion, Scene, Species, V};
+mod hunt;
+use hunt::{Catch, Flyby};
 
 const FIRST_WAIT: f32 = 3.6;
 const COOLDOWN: f32 = 18.;
@@ -10,6 +12,7 @@ enum Stage {
     Travel(f32),
     Building,
     Guard(f32),
+    Hunting(Catch),
     Empty(f32),
 }
 
@@ -24,12 +27,20 @@ struct Web {
     tying: f32,
     last_mouse: Option<V>,
     vibration: Option<(V, f32)>,
+    flyby: Option<Flyby>,
+    next_flight: f32,
+    recovery: f32,
     stage: Stage,
 }
 
 impl Web {
     fn world(&self, p: V) -> V {
         self.corner + V(p.0 * self.sign.0, p.1 * self.sign.1) * self.side as f32
+    }
+
+    fn local(&self, point: V) -> V {
+        let p = (point - self.corner) * (1. / self.side as f32);
+        V(p.0 * self.sign.0, p.1 * self.sign.1)
     }
 
     // Threads may reach the very edge but the body stays inside it.
@@ -54,10 +65,7 @@ impl Web {
     // A moving pointer brushing the capture spiral briefly plucks the
     // center. Displacement tapers to zero at every fixed frame anchor.
     fn brush(&mut self, dt: f32, mouse: Option<(f32, f32)>) -> bool {
-        let cursor = mouse.map(|(x, y)| {
-            let p = (V(x, y) - self.corner) * (1. / self.side as f32);
-            V(p.0 * self.sign.0, p.1 * self.sign.1)
-        });
+        let cursor = mouse.map(|(x, y)| self.local(V(x, y)));
         if let (Some(a), Some(b)) = (self.last_mouse, cursor) {
             let d = b - a;
             let t = (d.dot(self.mesh.hub - a) / d.dot(d).max(1e-8)).clamp(0., 1.);
@@ -108,8 +116,7 @@ impl Web {
             // anchor by the hind legs. Never reach ahead of the animal.
             let trailing = 0.42 * length * (1. - progress) * progress * 4.;
             let tail = center - V::angle(m.angle) * trailing;
-            let q = (tail - self.corner) * (1. / self.side as f32);
-            let tail = V(q.0 * self.sign.0, q.1 * self.sign.1);
+            let tail = self.local(tail);
             let end = pass.a + (pass.b - pass.a) * progress;
             let settle = (progress * 4.).min((1. - progress) * 4.).min(1.);
             self.tip = Some(end + (tail - end) * settle);
@@ -119,6 +126,7 @@ impl Web {
 
 pub(super) struct Silk {
     enabled: bool,
+    predation: bool,
     requested: bool,
     delay: f32,
     web: Option<Web>,
@@ -129,6 +137,7 @@ impl Default for Silk {
     fn default() -> Self {
         Self {
             enabled: true,
+            predation: true,
             requested: false,
             delay: FIRST_WAIT,
             web: None,
@@ -159,6 +168,8 @@ impl Silk {
     pub fn interrupt(&mut self) {
         self.requested = false;
         if let Some(w) = self.web.as_mut() {
+            w.flyby = None;
+            w.recovery = 3.;
             match w.stage {
                 Stage::Travel(_) => {
                     self.web = None;
@@ -170,6 +181,7 @@ impl Silk {
                     self.revision += 1;
                 }
                 Stage::Guard(_) => w.stage = Stage::Empty(48.),
+                Stage::Hunting(ref hunt) => w.stage = Stage::Empty(hunt.remaining),
                 Stage::Empty(_) => {}
             }
         }
@@ -205,6 +217,7 @@ impl Silk {
                 let face = w.sign.1.atan2(w.sign.0);
                 m.meet(dt, size, w.world(w.mesh.hub), face);
             }
+            Stage::Hunting(ref hunt) => hunt.approach(m, dt, desktop, size),
             Stage::Empty(_) => unreachable!(),
         }
     }
@@ -277,6 +290,7 @@ impl Scene {
         if self.silk.web.as_ref().is_some_and(|w| w.side != side) {
             self.silk.layout_changed();
         }
+        self.prepare_hunt(dt, mouse);
         if let Some(w) = self.silk.web.as_mut() {
             if w.done == w.mesh.passes.len() && w.brush(dt, mouse) {
                 self.silk.revision += 1;
@@ -372,6 +386,9 @@ impl Scene {
             tying: 0.,
             last_mouse: None,
             vibration: None,
+            flyby: None,
+            next_flight: 1.4,
+            recovery: 0.,
             stage: Stage::Travel(14.),
         });
     }

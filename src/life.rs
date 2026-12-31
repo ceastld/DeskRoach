@@ -1,5 +1,5 @@
 //! Accelerated animation timing. One visible meeting or brood at a time.
-use super::{Insect, Scene, PI, TAU};
+use super::{Insect, Scene, Species, PI, TAU};
 use crate::art::{Egg, Pose, V};
 
 const INCUBATION: f32 = 4.0;
@@ -44,6 +44,18 @@ impl Cycle {
     }
     pub(super) fn is_partner(&self, index: usize) -> bool {
         matches!(self,Self::Meeting(p) if p.ids.contains(&index))
+    }
+    // A fly can be eaten while another pair is on its way to the nest.
+    pub(super) fn removed(&mut self, index: usize) {
+        if let Self::Meeting(pair) = self {
+            if pair.ids.contains(&index) {
+                *self = Self::Waiting(3.);
+            } else {
+                for partner in &mut pair.ids {
+                    *partner -= usize::from(*partner > index);
+                }
+            }
+        }
     }
     pub(super) fn goal(&self, index: usize, len: f32) -> Option<(V, f32)> {
         match self {
@@ -146,6 +158,9 @@ impl Scene {
         }
     }
     pub fn stage(&self) -> &'static str {
+        if let Some(stage) = self.silk.hunt_stage() {
+            return stage;
+        }
         match self.cycle {
             Cycle::Meeting(_) => "正在配对",
             Cycle::Hatching(_) => "正在孵化",
@@ -161,17 +176,39 @@ impl Scene {
     }
 
     fn choose_pair(&self, mouse: Option<(f32, f32)>, manual: bool) -> Option<Pair> {
-        let mut best = f32::INFINITY;
+        let mut best = (u8::MAX, f32::INFINITY);
         let mut choice = None;
+        // Distance is measured in body lengths. Without a turn for small
+        // groups, the much longer roaches win almost every mixed brood.
+        let mut priority = [0; 4];
+        if !manual && self.selection().is_none() {
+            let hunted = self.predation()
+                && (self.auto_web() || self.weaving() || self.web_layer().is_some())
+                && self.population_of(Species::Spider) > 0;
+            for kind in Species::ALL {
+                let count = self.population_of(kind);
+                priority[kind as usize] = match kind {
+                    Species::Fly if hunted && count <= 3 => 0,
+                    Species::Roach if self.aging && count <= 4 => 1,
+                    _ if count <= 2 => 2,
+                    // Spiders and ants don't age out. Once established,
+                    // let the species that lose adults replace them first.
+                    Species::Spider | Species::Ant if count >= 5 => 4,
+                    _ => 3,
+                };
+            }
+        }
+        let busy = |a: &Insect| {
+            a.pose.maturity < 1.
+                || self.silk.reserved_fly(a.id)
+                || (!manual && self.silk.busy_spider(a.id))
+        };
         for (i, a) in self.animals.iter().enumerate() {
-            if a.pose.maturity < 1.0 || (!manual && self.silk.owns(a.id)) {
+            if busy(a) {
                 continue;
             }
             for (j, b) in self.animals[..i].iter().enumerate() {
-                if b.pose.maturity < 1.0
-                    || a.pose.species != b.pose.species
-                    || (!manual && self.silk.owns(b.id))
-                {
+                if a.pose.species != b.pose.species || busy(b) {
                     continue;
                 }
                 let delta = b.pose.center - a.pose.center;
@@ -186,7 +223,8 @@ impl Scene {
                         }
                     }
                 }
-                if score >= best {
+                let rank = (priority[a.pose.species as usize], score);
+                if rank >= best {
                     continue;
                 }
                 let angle = delta.1.atan2(delta.0);
@@ -211,7 +249,7 @@ impl Scene {
                 {
                     continue;
                 }
-                best = score;
+                best = rank;
                 // On a long route, a tiny insect slows first for a seam and
                 // again for the meeting. With speed proportional to distance
                 // the time spent approaching grows logarithmically.
@@ -272,7 +310,7 @@ impl Scene {
         // The large morph is decided once per spider in add(). It does not
         // spread to every offspring of an unusually large parent.
         if !baby.large_spider() {
-            baby.base_len = if species == crate::Species::Roach {
+            baby.base_len = if species == Species::Roach {
                 inherited.clamp(54.0, 86.0)
             } else {
                 inherited.clamp(0.92 * reference, 1.08 * reference)
@@ -373,7 +411,6 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Species;
 
     #[test]
     fn large_spiderlings_hatch_small_then_grow_without_resizing_the_bitmap() {

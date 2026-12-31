@@ -21,6 +21,9 @@ pub(crate) use shell::Shell;
 pub(crate) struct Pose {
     pub species: Species,
     pub flight: f32,
+    /// 0 free, 1 struggling, 1..2 wrapping, 2..3 being eaten.
+    pub caught: f32,
+    pub bite: f32,
     pub center: V,
     pub bounds: V,
     pub heading: f32,

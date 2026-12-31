@@ -43,6 +43,8 @@ const CLEAR_REMAINS: usize = 12;
 const AUTO_WEB: usize = 13;
 const WEAVE_NOW: usize = 14;
 const CLEAR_WEB: usize = 15;
+const PREDATION: usize = 16;
+const RELEASE_FLY: usize = 17;
 const KIND: usize = 400;
 const MIX: usize = 404;
 const ADD: usize = 410;
@@ -763,6 +765,17 @@ impl Controller {
                     MF_GRAYED
                 },
             )?;
+            web.add(0, "", MF_SEPARATOR)?;
+            web.add(PREDATION, "捕食苍蝇", checked(scene.predation()))?;
+            web.add(
+                RELEASE_FLY,
+                "放飞一只苍蝇",
+                if scene.can_release_fly() {
+                    MF_STRING
+                } else {
+                    MF_GRAYED
+                },
+            )?;
             menu.submenu("蜘蛛织网", web)?;
         }
         menu.add(0, "", MF_SEPARATOR)?;
@@ -921,6 +934,27 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
         scene.add_one(Species::Fly);
     }
     scene.set_displays(&display.regions);
+    if cfg!(feature = "hunt-preview") {
+        // Skip the empty desktop and the first 20 seconds of construction.
+        // Start with the regular mixed colony, one web and a fly passing by.
+        let r = display.rect;
+        scene.select(None);
+        scene.weave_now();
+        for _ in 0..60 * 36 {
+            scene.tick(
+                1. / 60.,
+                (r.right - r.left) as f32,
+                (r.bottom - r.top) as f32,
+                display.scale,
+                None,
+            );
+            if scene.can_release_fly() {
+                break;
+            }
+        }
+    }
+    let mut release_at =
+        cfg!(feature = "hunt-preview").then(|| Instant::now() + Duration::from_millis(1100));
     let mut controller = Controller::new(module, &scene, test_seconds)?;
     let mut layers: Vec<Layer> = Vec::new();
     let mut painter = Painter::new();
@@ -966,6 +1000,8 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
                         scene.weave_now();
                     }
                     CLEAR_WEB => scene.clear_web(),
+                    PREDATION => scene.set_predation(!scene.predation()),
+                    RELEASE_FLY if scene.can_release_fly() => scene.release_fly(),
                     id if (KIND..=MIX).contains(&id) => {
                         scene.select(Species::ALL.get(id - KIND).copied());
                         scene.paused = false;
@@ -1035,6 +1071,10 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
             }
             let r = display.rect;
             let mouse = cursor().map(|p| ((p.x - r.left) as f32, (p.y - r.top) as f32));
+            if release_at.is_some_and(|when| now >= when) {
+                release_at = None;
+                scene.release_fly();
+            }
             scene.tick(
                 dt,
                 (r.right - r.left) as f32,
