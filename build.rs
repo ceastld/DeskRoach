@@ -4,6 +4,8 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/roach.ico");
     println!("cargo:rerun-if-changed=assets/shell.png");
     println!("cargo:rerun-if-changed=assets/wolf.png");
+    println!("cargo:rerun-if-changed=assets/ant.png");
+    println!("cargo:rerun-if-changed=assets/fly.png");
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         winresource::WindowsResource::new()
             .set_icon("assets/roach.ico")
@@ -15,6 +17,8 @@ fn main() {
     }
     bake_texture("shell.png", 4).expect("Could not bake the shell texture");
     bake_texture("wolf.png", 2).expect("Could not bake the spider texture");
+    bake_texture("ant.png", 4).expect("Could not bake the ant texture");
+    bake_texture("fly.png", 4).expect("Could not bake the fly texture");
 }
 
 // Pre-filter the original RGBA cutout, keeping the transparent edge free of

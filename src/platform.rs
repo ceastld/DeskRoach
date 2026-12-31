@@ -821,6 +821,37 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
     let mut across = true;
     let mut display = Display::read(None, across)?;
     let mut retry_layout = None;
+    if cfg!(feature = "insect-preview") {
+        // A pair only a few pixels long is hard to find on a large desktop.
+        // Limit the spawn area, then immediately restore all real boundaries.
+        let r = display.rect;
+        if let Some(pt) = cursor() {
+            let (x, y) = ((pt.x - r.left) as f32, (pt.y - r.top) as f32);
+            if let Some(&(l, t, right, bottom)) = display
+                .regions
+                .iter()
+                .find(|&&(l, t, right, bottom)| x >= l && x < right && y >= t && y < bottom)
+            {
+                let range = 130. * display.scale;
+                scene.set_displays(&[(
+                    (x - range).max(l),
+                    (y - range).max(t),
+                    (x + range).min(right),
+                    (y + range).min(bottom),
+                )]);
+            }
+        }
+        scene.select(Some(Species::Ant));
+        scene.set_count(1);
+        scene.tick(
+            0.,
+            (r.right - r.left) as f32,
+            (r.bottom - r.top) as f32,
+            display.scale,
+            None,
+        );
+        scene.add_one(Species::Fly);
+    }
     scene.set_displays(&display.regions);
     let mut controller = Controller::new(module, &scene, test_seconds)?;
     let mut layers: Vec<Layer> = Vec::new();

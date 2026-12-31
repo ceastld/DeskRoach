@@ -1,5 +1,6 @@
 mod ant;
 mod bugs;
+mod cuticle;
 mod fly;
 mod juvenile;
 mod limbs;

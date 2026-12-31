@@ -1,20 +1,20 @@
-//! A fly drawn from above. The legs, two membranes and three body segments
-//! are separate so they can sweep, fold and catch the same screen-space light.
+//! Dorsal housefly. The membranes and articulated limbs use the same
+//! screen-space light as the cuticle, including when a fly banks.
+use super::bugs::{cast, foot, joint, key, rgb, tube};
 use super::raster::{blend, Canvas, V};
 use super::Pose;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 fn mix(a: V, b: V, t: f32) -> V {
     a + (b - a) * t
 }
 
-fn rgb(r: f32, g: f32, b: f32) -> u32 {
-    let byte = |s: f32| s.clamp(0.0, 255.0) as u32;
-    byte(r) << 16 | byte(g) << 8 | byte(b)
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 // Rasterize only the oriented patch, using local coordinates in [-1, 1].
-// This also lets us shade an entire wing with a single alpha composite.
 fn patch(c: &mut Canvas, origin: V, x: V, y: V, sample: impl Fn(f32, f32) -> (u32, f32)) {
     let axis = |v: V| (c.axis * v.0 + c.axis.perp() * v.1) * c.length;
     let u = axis(x);
@@ -36,376 +36,408 @@ fn patch(c: &mut Canvas, origin: V, x: V, y: V, sample: impl Fn(f32, f32) -> (u3
 }
 
 fn shadow(c: &mut Canvas, flight: f32) {
-    let origin = c.origin + V(0.55, 0.82) * (c.length * (0.047 + 0.33 * flight));
+    let origin = c.origin + V(0.57, 0.82) * (c.length * (0.058 + 0.33 * flight));
     patch(
         c,
         origin,
-        V(0.63 + 0.18 * flight, 0.0),
-        V(0.0, 0.33 + 0.25 * flight),
+        V(0.65 + 0.16 * flight, 0.0),
+        V(0.0, 0.355 + 0.23 * flight),
         |x, y| {
             let d = (1.0 - x * x - y * y).max(0.0);
-            (0x140e09, d * d * (0.60 - 0.47 * flight))
+            (0x150f09, d * d * (0.68 - 0.55 * flight))
         },
     );
 }
 
-#[derive(Copy, Clone)]
-enum Plate {
-    Abdomen,
-    Thorax,
-    Head,
-    Eye,
+// Foot positions are in the fly's local plane. Height controls both the
+// contact shadow and how sharply the joint folds during the return stroke.
+struct Leg {
+    joints: [V; 4],
+    heights: [f32; 4],
+    side: f32,
+    pair: usize,
+    wipe: f32,
 }
-
-// A soft light toward the upper left with a sharper reflected strip. The
-// striations follow the curved cuticle rather than the screen axes.
-fn plate(c: &mut Canvas, part: Plate, center: V, r: V, tint: f32) {
-    let key = V(-0.52, -0.85);
-    let light = V(key.dot(c.axis), key.dot(c.axis.perp()));
-    let px = r.0.min(r.1) * c.length;
-    let detail = ((px - 3.0) * 0.18).clamp(0.0, 1.0);
-    patch(c, c.screen(center), V(r.0, 0.0), V(0.0, r.1), |x, y| {
-        let taper = match part {
-            Plate::Abdomen => 1.0 - 0.21 * x,
-            Plate::Thorax => 1.0 - 0.07 * x,
-            _ => 1.0,
+impl Leg {
+    fn new(p: &Pose, side: f32, pair: usize, grooming: f32) -> Self {
+        let (hip, bend, rest, tip) = match pair {
+            0 => (
+                V(0.244, 0.092),
+                V(0.327, 0.304),
+                V(0.492, 0.248),
+                V(0.145, 0.064),
+            ),
+            1 => (
+                V(0.125, 0.104),
+                V(0.119, 0.344),
+                V(-0.022, 0.449),
+                V(-0.031, 0.139),
+            ),
+            _ => (
+                V(0.012, 0.099),
+                V(-0.214, 0.349),
+                V(-0.413, 0.435),
+                V(-0.139, 0.078),
+            ),
         };
-        let y = y * taper;
-        let d = 1.0 - x * x - y * y;
-        if d <= 0.0 {
-            return (0, 0.0);
+        let f = p.flight;
+        let (step, lift) = foot(p, side, 0.486 * pair as f32);
+        let lift = lift * p.activity;
+        let offset = step * (0.29 + 0.56 * p.activity);
+        let mut ankle = rest + V(offset, -0.036 * lift);
+        let mut knee = joint(hip, bend, rest, ankle, lift);
+        let mut toe = ankle + tip * (1.0 - 0.24 * lift) + V(0.014 * lift, 0.020 * offset);
+        let mut wipe = 0.0;
+        let mut raised = 0.062 * lift;
+        if pair == 0 {
+            // Interleave fast opposed tarsal strokes with a slower outward
+            // brush over one eye. The two wrists lead each other by half a beat.
+            let t = p.time;
+            let beat = (31.7 * t + 1.14 * (6.9 * t).sin() + 0.48 * (17.1 * t).sin()).sin();
+            let brush = 10.8 * t + 0.64 * (4.17 * t).sin() + side * 0.91;
+            let (swipe, arc) = brush.sin_cos();
+            wipe = grooming
+                * ease((arc + 0.12) * 1.48)
+                * ease(0.64 + 0.92 * (3.76 * t + side * 0.8).sin());
+            let rub = side * beat;
+            knee = mix(knee, V(0.352 + 0.024 * rub, 0.281 + 0.022 * beat), grooming);
+            ankle = mix(
+                ankle,
+                V(0.554 + 0.055 * rub, 0.104 + 0.015 * beat),
+                grooming,
+            );
+            toe = mix(
+                toe,
+                V(0.635 + 0.071 * rub, -0.027 + 0.016 * swipe),
+                grooming,
+            );
+            knee = mix(knee, V(0.292 - 0.032 * swipe, 0.285), wipe);
+            ankle = mix(ankle, V(0.461 - 0.076 * swipe, 0.195 + 0.027 * swipe), wipe);
+            toe = mix(toe, V(0.415 - 0.062 * swipe, 0.079 + 0.072 * swipe), wipe);
+            raised += 0.105 * grooming + 0.118 * wipe;
         }
-        let z = d.sqrt();
-        let lum = (0.45 * z + 0.55 * (x * light.0 + y * light.1) + 0.12).max(0.0);
-        let sheen = (1.0 + 15.0 * ((x - light.0 * 0.44).powi(2) + (y - light.1 * 0.44).powi(2)))
-            .recip()
-            .powi(2);
-        let rim = 0.32 + 0.68 * (z * 1.73).min(1.0);
-        // A small and deterministic field of setae follicles and eye facets.
-        let j = (y * 21.0).floor() as i32;
-        let i = (x * 21.0 + 0.5 * (j & 1) as f32).floor() as i32;
-        let hash = ((i * 103 + j) as u32).wrapping_mul(0x9e3779b9);
-        let grain = (((hash ^ (hash >> 13)).wrapping_mul(0x37cb9b75) >> 27) as f32 - 15.0) * detail;
-        let color = match part {
-            Plate::Eye => {
-                let v = (49.0 + lum * 111.0 + grain * 1.25) * rim;
-                let shine = sheen * 128.0;
-                rgb(v + shine, 0.18 * v + shine, 0.10 * v + 0.94 * shine)
-            }
-            Plate::Abdomen => {
-                // Five gently curved segments with a dark dorsal band.
-                let s = (x * 2.52 + 0.26 * y * y + 3.0).fract();
-                let band = (s * 11.0).min(1.0) * (1.0 - s * 0.38);
-                let stripe = (y.abs() * 5.0).min(1.0);
-                let v =
-                    (16.0 + 67.0 * lum * band * (0.46 + 0.54 * stripe) + grain * 0.62) * rim * tint;
-                let gold = 22.0 * band * stripe * (x + 0.69).max(0.0);
-                rgb(
-                    v + gold + sheen * 38.0,
-                    v * 1.05 + gold * 0.64 + sheen * 54.0,
-                    v * 0.89 + sheen * 59.0,
-                )
-            }
-            Plate::Thorax => {
-                let q = (y.abs() + 0.053 * x * x - 0.053 * x).abs();
-                let stripe = ((q - 0.17).abs().min((q - 0.525).abs()) * 8.0).clamp(0.0, 1.0);
-                let ribs = 0.47 + 0.53 * stripe * (0.9 - 0.35 * x * x);
-                let base = (13.0 + (107.0 * lum + grain) * ribs) * rim * tint;
-                let shine = sheen * 70.0 * ribs;
-                rgb(
-                    base * 0.89 + shine * 0.8,
-                    base * 1.07 + shine,
-                    base * 1.11 + shine * 1.08,
-                )
-            }
-            Plate::Head => {
-                let v = (19.0 + lum * 62.0 + grain) * rim;
-                rgb(v, v * 1.04, v * 1.02)
-            }
-        };
-        (color, (d * px * 0.68 + 0.25).min(1.0))
-    });
-}
-
-fn body(c: &mut Canvas, p: &Pose, rub: f32) {
-    let head = V(0.367, 0.009 * rub * (p.time * 17.8).sin());
-    // Fine hairs along the outer margins, then the overlapping plates.
-    for side in [-1.0, 1.0] {
-        for i in 0..26 {
-            let q = (i as f32 + 0.5) / 26.0;
-            let t = PI * q;
-            let (s, v) = t.sin_cos();
-            let (mid, r) = if i % 2 == 0 {
-                (V(-0.254, 0.0), V(0.242, 0.171))
-            } else {
-                (V(0.074, 0.0), V(0.193, 0.187))
-            };
-            let root = mid + V(v * r.0, s * r.1 * side);
-            let vec = V(v * 0.52 - 0.58, side * s) * (0.034 + 0.017 * (t * 19.0).sin().abs());
-            c.stroke(root, root + vec, 0.0061, 0.001, 0x191a18, 0.81);
+        // On takeoff each pair folds at its own rate and trails the airflow.
+        let fold = ease(f * 1.17 - 0.077 * pair as f32);
+        knee = mix(knee, hip + V(0.035 - 0.060 * pair as f32, 0.127), fold);
+        ankle = mix(ankle, knee + V(-0.17, 0.012 + 0.023 * side * p.lag), fold);
+        toe = mix(toe, ankle + V(-0.101, -0.052), fold);
+        Self {
+            joints: [hip, knee, ankle, toe].map(|v| V(v.0, v.1 * side)),
+            heights: [0.094, 0.131 + raised * 0.37, 0.016 + raised, 0.003 + raised],
+            side,
+            pair,
+            wipe,
         }
     }
-    plate(c, Plate::Abdomen, V(-0.249, 0.0), V(0.253, 0.183), p.tint);
-    plate(c, Plate::Thorax, V(0.074, 0.0), V(0.209, 0.204), p.tint);
-    plate(c, Plate::Head, head, V(0.139, 0.183), p.tint);
-    for side in [-1.0, 1.0] {
-        let eye = head + V(0.004, 0.103 * side);
-        plate(c, Plate::Eye, eye, V(0.112, 0.095), p.tint);
-        let palp = head + V(0.167, side * (0.033 + 0.007 * (p.time * 21.0).sin()));
-        c.stroke(
-            head + V(0.105, 0.022 * side),
-            palp,
-            0.019,
-            0.012,
-            0x2b1d14,
-            1.0,
-        );
-        c.stroke(
-            palp,
-            palp + V(0.028, 0.051 * side),
-            0.006,
-            0.001,
-            0x141312,
-            0.93,
-        );
-        // Stout dorsocentral bristles.
-        for i in 0..6 {
-            let start = V(
-                0.21 - 0.046 * i as f32,
-                side * (0.101 + 0.009 * (i as f32).sin()),
-            );
-            c.stroke(
-                start,
-                start + V(-0.031, 0.018 * side),
-                0.008,
-                0.001,
-                0x0d0e0e,
-                0.87,
+
+    fn shadow(&self, c: &mut Canvas, flight: f32) {
+        if flight > 0.42 {
+            return;
+        }
+        for (i, pair) in self.joints.windows(2).enumerate() {
+            let z = flight * 0.64;
+            cast(
+                c,
+                pair[0],
+                pair[1],
+                (self.heights[i] + z, self.heights[i + 1] + z),
+                [0.022, 0.012, 0.009][i],
             );
         }
     }
-}
 
-fn legs(c: &mut Canvas, p: &Pose, rub: f32) {
-    let ground = 1.0 - p.flight;
-    let clean = (p.time * 33.0 + 0.75 * (p.time * 8.0).sin()).sin();
-    for side in [-1.0, 1.0] {
-        for i in 0..3 {
-            let phase = p.phase + if side < 0.0 { PI } else { 0.0 } + i as f32 * 3.02;
-            let stride = phase.cos() * p.activity * ground;
-            let lift = phase.sin().max(0.0) * p.activity * ground;
-            let root = V(0.193 - 0.13 * i as f32, 0.10);
-            let (mut knee, mut ankle, mut toe) = match i {
-                0 => (V(0.322, 0.315), V(0.5, 0.275), V(0.66, 0.302)),
-                1 => (V(0.12, 0.35), V(0.013, 0.489), V(-0.019, 0.596)),
-                _ => (V(-0.232, 0.365), V(-0.404, 0.434), V(-0.53, 0.535)),
-            };
-            knee = knee + V(0.047 * stride, -0.023 * lift);
-            ankle = ankle + V(0.123 * stride, -0.034 * lift);
-            toe = toe + V(0.141 * stride, -0.042 * lift);
-            if i == 0 {
-                // Bring the forelegs together, alternating which tarsus slides
-                // over the other just in front of the mouthparts.
-                knee = mix(knee, V(0.389, 0.272 + 0.018 * side * clean), rub);
-                ankle = mix(ankle, V(0.56 + 0.057 * side * clean, 0.083), rub);
-                toe = mix(toe, V(0.662 + 0.066 * side * clean, -0.018), rub);
-            }
-            // In flight the feet tuck back below the thorax.
-            knee = mix(knee, root + V(-0.03, 0.14), p.flight);
-            ankle = mix(ankle, knee + V(-0.174, 0.019), p.flight);
-            toe = mix(toe, ankle + V(-0.085, -0.04), p.flight);
-            let joints = [root, knee, ankle, toe].map(|v| V(v.0, v.1 * side));
-            for (j, segment) in joints.windows(2).enumerate() {
-                let (a, b) = (segment[0], segment[1]);
-                let radius = [0.024, 0.015, 0.010][j];
-                let off = V(0.021, 0.039) * (c.length * (1.0 + lift));
-                if ground > 0.2 {
-                    c.segment(
-                        c.screen(a) + off,
-                        c.screen(b) + off,
-                        radius * c.length + 0.57,
-                        radius * c.length + 0.41,
-                        0x151210,
-                        ground * 0.091,
-                    );
+    // Variable-width dark chitin. A narrow warm catch light follows the
+    // curved section, with a paler cuticle ring just before each joint.
+    fn segment(&self, c: &mut Canvas, i: usize) {
+        let (a, b) = (self.joints[i], self.joints[i + 1]);
+        let normal = (b - a).unit().perp();
+        let across = normal.dot(key(c));
+        let radius = [0.026, 0.015, 0.010][i] * c.length * (0.94 + 0.055 * self.pair as f32);
+        tube(
+            c,
+            c.screen(a),
+            c.screen(b),
+            radius * 1.15 + 0.61,
+            |t, dist, d2| {
+                let width = match i {
+                    0 => 0.67 + 1.33 * t * (1.0 - t) - 0.12 * t,
+                    1 => 0.76 + 0.16 * t + 0.13 * ease((t - 0.81) * 8.0),
+                    _ => 0.94 - 0.34 * t + 0.18 * (t * 4.8).fract(),
+                };
+                let r = radius * width;
+                let cover = (0.5 + r - d2.sqrt()).min(r * 1.9).clamp(0.0, 1.0);
+                if cover < 0.001 {
+                    return (0, 0.0);
                 }
-                c.stroke(a, b, radius, radius * 0.72, 0x121111, 1.0);
+                let y = dist / r.max(0.1);
+                let light = (1.0 + 16.0 * (y - 0.35 * across).powi(2)).recip();
+                let spec = (0.25 + 0.75 * (4.0 * t * (1.0 - t))) * light * light;
+                let band = if i == 2 {
+                    ease(((t * 4.8).fract() - 0.76) * 5.4)
+                } else {
+                    ease(1.0 - (t - 0.90).abs() * 19.0)
+                };
+                let base = 12.0 + 8.0 * (1.0 - y * y + across * y).max(0.0);
+                (
+                    rgb(
+                        base + 68.0 * spec + 70.0 * band,
+                        base + 62.0 * spec + 40.0 * band,
+                        base + 54.0 * spec + 18.0 * band,
+                    ),
+                    cover,
+                )
+            },
+        );
+        if i == 2 {
+            let dir = (b - a).unit();
+            for sign in [-1.0, 1.0] {
+                let pad = b + normal * (sign * 0.007);
+                c.stroke(pad - dir * 0.012, pad, 0.007, 0.010, 0x483526, 0.92);
                 c.stroke(
-                    mix(a, b, 0.17),
-                    mix(a, b, 0.79),
-                    radius * 0.51,
-                    radius * 0.31,
-                    0x75664c,
-                    0.71,
+                    pad,
+                    pad + dir * 0.018 + normal * (sign * 0.005),
+                    0.0047,
+                    0.0014,
+                    0x161310,
+                    0.89,
                 );
-                if j == 1 {
-                    for k in 0..4 {
-                        let v = mix(a, b, 0.20 + k as f32 * 0.216);
-                        let outward = (b - a).unit().perp() * side;
-                        c.stroke(
-                            v,
-                            v + outward * 0.025 + (b - a) * 0.074,
-                            0.006,
-                            0.001,
-                            0x191715,
-                            0.88,
-                        );
-                    }
-                }
             }
-            c.stroke(joints[3], joints[3], 0.012, 0.012, 0x201a13, 1.0);
+        } else {
+            let dir = (b - a).unit();
+            let count = if c.length < 68.0 { 4 } else { 8 };
+            for j in 0..count {
+                let t = (j as f32 + 0.68) / count as f32;
+                let h = mix(a, b, t);
+                let sign = if (j + i).is_multiple_of(3) {
+                    -self.side
+                } else {
+                    self.side
+                };
+                let len = 0.028 + 0.013 * (11.4 * t + sign).sin().abs();
+                c.stroke(
+                    h,
+                    h + dir * 0.023 + normal * (sign * len),
+                    0.0044,
+                    0.0007,
+                    0x171413,
+                    0.77,
+                );
+            }
         }
     }
 }
 
-// Wings attach laterally to the thorax. Leading edge, cross-veins, and
-// membrane all use the same rotating local frame and foreshortening.
-fn wing(c: &mut Canvas, side: f32, sweep: f32, foreshorten: f32, opacity: f32, veins: bool) {
-    let hinge = V(0.102, 0.138 * side);
-    let (s, k) = sweep.sin_cos();
-    let span = V(-k, side * s) * 0.926;
-    let chord = V(s, side * k) * foreshorten;
-    let spot = |t: f32, v: f32| hinge + span * t + chord * v;
-    let px = c.length * 0.15 * foreshorten;
-    let light = V(-0.52, -0.85).dot(c.axis * chord.0 + c.axis.perp() * chord.1);
+// The small lobes at the wing base and the cream tip of the haltere sit
+// behind the wing. Their angular travel is smaller than the main membrane's.
+fn hinge_details(c: &mut Canvas, base: V, side: f32, beat: f32) {
+    let tip = base + V(-0.147, side * (0.080 + 0.033 * beat));
+    c.stroke(base + V(-0.103, 0.0), tip, 0.011, 0.007, 0x5c4123, 0.94);
+    c.stroke(
+        tip,
+        tip + V(-0.008, side * 0.012),
+        0.018,
+        0.014,
+        0xcfae6c,
+        0.94,
+    );
+    for (pos, scale) in [
+        (V(-0.109, side * 0.035), 0.90),
+        (V(-0.070, side * 0.016), 1.0),
+    ] {
+        let axis = V(-0.91, side * (0.40 + beat * 0.11)).unit();
+        let shade = key(c).dot(axis);
+        patch(
+            c,
+            c.screen(base + pos),
+            axis * (0.069 * scale),
+            axis.perp() * (0.041 * scale),
+            |x, y| {
+                let d = 1.0 - x * x - y * y;
+                if d < 0.0 {
+                    return (0, 0.0);
+                }
+                let v = 97.0 + 86.0 * ease(d * 3.5) + 27.0 * shade * x;
+                (rgb(v + 29.0, v + 19.0, v), 0.64 + 0.17 * d)
+            },
+        );
+    }
+}
+
+// Evaluate the vein network in the wing's own coordinates. Taking a
+// single strongest vein avoids dark knots at polyline joins on tiny wings.
+fn veins(t: f32, y: f32, px: f32) -> f32 {
+    let line = |dist: f32, r: f32| {
+        let w = r * px;
+        (0.5 + w - dist.abs() * px).clamp(0.0, 1.0).min(w * 1.93)
+    };
+    let radial = 0.094 * t - 0.074 * t * t - 0.013 * ease((t - 0.83) * 5.9);
+    let medial = -0.116 * t + 0.071 * ease((t - 0.712) * 7.9) + 0.036 * ease((t - 0.79) * 4.8);
+    let mut ink = line(y - radial, 0.0054 - 0.0025 * t);
+    ink = ink.max(line(y - medial, 0.0046 - 0.0019 * t));
+    if (0.19..0.893).contains(&t) {
+        let branch = 0.014 + 0.086 * (t - 0.19) + 0.039 * (t - 0.19).powi(2);
+        ink = ink.max(line(y - branch, 0.0038 - 0.0012 * t));
+    }
+    let cubital = -0.211 * t + 0.042 * t * t;
+    if t < 0.85 {
+        ink = ink.max(line(y - cubital, 0.0036));
+    }
+    if t < 0.449 {
+        ink = ink.max(0.83 * line(y + 0.35 * t, 0.0038));
+    }
+    if y > medial && y < radial {
+        ink = ink.max(line(t - 0.423 - 0.19 * y, 0.0033));
+    }
+    if y > cubital && y < medial {
+        ink = ink.max(line(t - 0.599 + 0.31 * y, 0.0036));
+    }
+    ink
+}
+
+// A continuous shutter footprint covers the arc swept between strokes.
+// Accumulation is stronger close to the hinge and at stroke reversals.
+fn exposure(c: &mut Canvas, base: V, axis: V, normal: V, flight: f32, beat: f32) {
+    let span = 0.91;
+    let spread = 0.21 + 0.43 * flight;
     patch(
         c,
-        c.screen(spot(0.5, 0.0)),
-        span * 0.50,
-        chord * 0.204,
+        c.screen(base + axis * (span * 0.5)),
+        axis * (span * 0.5),
+        normal * spread,
         |u, v| {
-            let t = 0.5 + 0.5 * u;
-            if !(0.0..1.0).contains(&t) {
+            let x = 0.5 * (u + 1.0);
+            let d = x * x + (v * spread / span).powi(2);
+            if d >= 1.0 || x < 0.0 {
                 return (0, 0.0);
             }
-            let bulge = (1.0 - u * u).sqrt() * (0.51 + 0.58 * t);
-            let y = v * 0.204;
-            let d = (0.125 * bulge - y).min(y + 0.216 * bulge);
-            if d < 0.0 {
-                return (0, 0.0);
-            }
-            let coverage = (d * px * 7.0 + 0.22).min(1.0);
-            let reflect = (1.0 - ((v + 0.16 + 0.29 * light + 0.22 * u * u) * 4.9).abs()).max(0.0);
-            let sheen = reflect * reflect;
-            let blue = (0.5 + 0.5 * (u * 5.0 + v * 2.7).sin()) * 19.0;
-            let level = 133.0 + sheen * 93.0 + light * 29.0;
+            let fan = v / (x + 0.088);
+            let strength = ease((1.10 - fan.abs()) * 2.75) * ease((1.0 - d) * 5.8);
+            let ridge = (1.0 + 26.0 * (fan - 0.61 * beat).powi(2)).recip();
             (
-                rgb(level + 14.0 - blue, level + 10.0, level + blue),
-                coverage * (0.255 + 0.26 * sheen) * opacity,
+                rgb(
+                    116.0 + 37.0 * ridge,
+                    126.0 + 44.0 * ridge,
+                    135.0 + 48.0 * ridge,
+                ),
+                flight * strength * (0.124 + 0.103 * ridge + 0.092 * (1.0 - x)),
             )
         },
     );
-    if !veins {
-        return;
-    }
-    // The costa is stronger than the radial veins that fan out behind it.
-    let path = |c: &mut Canvas, pts: &[(f32, f32)], r: f32, a: f32| {
-        for ab in pts.windows(2) {
-            let a0 = spot(ab[0].0, ab[0].1);
-            let a1 = spot(ab[1].0, ab[1].1);
-            c.stroke(a0, a1, r, r * 0.85, 0x302c21, a * opacity);
-        }
+}
+
+fn wing(c: &mut Canvas, p: &Pose, side: f32) {
+    let f = p.flight;
+    let t = p.time;
+    let base = V(0.110, 0.165 * side);
+    let phase = t * TAU * 12.51 + 0.63 * (13.3 * t).sin() + 0.28 * p.lag * side;
+    let (beat, velocity) = phase.sin_cos();
+    let flick = (4.13 * t + side * 0.93).sin().max(0.0).powi(16);
+    let settle = 0.012 * (3.63 * t + side * 1.36).sin() + 0.086 * flick * (1.0 - p.activity);
+    let rest = 0.212 + 0.016 * side + settle;
+    let sweep = rest + (1.29 - rest) * f + side * 0.11 * p.lag;
+    let direction = |a: f32| {
+        let (s, k) = a.sin_cos();
+        (V(-k, side * s), V(s, side * k))
     };
-    let n = if c.length > 100.0 { 21 } else { 12 };
-    let mut prev = [hinge; 2];
-    for step in 1..=n {
-        let (s, k) = (PI * step as f32 / n as f32).sin_cos();
-        let t = (1.0 - k) * 0.5;
-        let arc = s * (0.51 + 0.58 * t);
-        for (i, (width, radius, density)) in [(0.125, 0.009, 0.81), (-0.216, 0.006, 0.62)]
-            .into_iter()
-            .enumerate()
-        {
-            let next = spot(t, width * arc);
-            c.stroke(prev[i], next, radius, radius, 0x302c21, opacity * density);
-            prev[i] = next;
-        }
+    let (ax, n) = direction(sweep);
+    hinge_details(c, base, side, f * beat);
+    if f > 0.04 {
+        exposure(c, base, ax, n, f, beat);
     }
-    path(
+    let (ax, n) = direction(sweep + 0.53 * f * beat);
+    let span = ax * (0.909 - 0.065 * f * velocity.abs());
+    let foreshorten = 1.0 - f * (0.19 + 0.39 * velocity.abs());
+    let chord = n * foreshorten;
+    let px = c.length * foreshorten;
+    let light = key(c);
+    let along = light.dot(ax);
+    let across = light.dot(n);
+    let bank = 0.13 * p.lag * side + 0.20 * f * velocity + settle * 0.54;
+    let opacity = 1.0 - f * (0.31 + 0.43 * velocity.abs());
+    // The curve narrows at the insertion and rounds off asymmetrically at
+    // the tip. Draw rim, veins, transparent film and highlights in one pass.
+    patch(
         c,
-        &[
-            (0.02, 0.0),
-            (0.275, 0.018),
-            (0.598, 0.039),
-            (0.834, 0.045),
-            (0.974, 0.018),
-        ],
-        0.007,
-        0.79,
-    );
-    path(
-        c,
-        &[(0.18, 0.009), (0.417, 0.054), (0.65, 0.107)],
-        0.0052,
-        0.72,
-    );
-    path(
-        c,
-        &[
-            (0.0, 0.0),
-            (0.31, -0.04),
-            (0.682, -0.054),
-            (0.783, -0.017),
-            (0.992, -0.006),
-        ],
-        0.0064,
-        0.79,
-    );
-    path(
-        c,
-        &[
-            (0.0, 0.0),
-            (0.263, -0.078),
-            (0.571, -0.131),
-            (0.785, -0.173),
-        ],
-        0.006,
-        0.71,
-    );
-    path(c, &[(0.433, 0.031), (0.422, -0.045)], 0.005, 0.89);
-    path(c, &[(0.578, -0.05), (0.564, -0.132)], 0.005, 0.89);
-    c.stroke(
-        spot(0.163, 0.048),
-        spot(0.66, 0.097),
-        0.0065,
-        0.0045,
-        0xf1f8ff,
-        0.70 * opacity,
+        c.screen(base + span * 0.5),
+        span * 0.50,
+        chord * 0.226,
+        |u, v| {
+            if u.abs() >= 1.0 {
+                return (0, 0.0);
+            }
+            let t = 0.5 * (u + 1.0);
+            let y = 0.226 * v;
+            let bulge = (1.0 - u * u).sqrt() * (0.51 + 0.55 * t);
+            let crown = 0.014 * t * (1.0 - t) + 0.013 * bank * t;
+            let upper = 0.119 * bulge + crown;
+            let lower = -0.222 * bulge + crown;
+            let a = upper - y;
+            let b = y - lower;
+            let d = a.min(b);
+            let edge = if a < b { 0.0088 - 0.0047 * t } else { 0.0035 };
+            let cov = (0.5 + (d + edge) * px).clamp(0.0, 1.0);
+            if cov == 0.0 {
+                return (0, 0.0);
+            }
+            let rim = (0.5 + (edge - d) * px)
+                .clamp(0.0, 1.0)
+                .min(1.92 * edge * px);
+            let ink = (rim * if a < b { 0.93 } else { 0.67 }).max(veins(t, y - crown, px) * 0.86);
+            let z = (y - crown) / bulge.max(0.06);
+            let curve = z + 0.07 + 0.045 * u * u + 0.073 * across + 0.23 * bank;
+            let ridge = (1.0 + 775.0 * curve * curve).recip();
+            // A slight change in film thickness shifts the interference colour
+            // along the span. Keep the shift subtle outside the specular band.
+            let hue = 13.5 * t + 16.0 * z + 15.0 * bank + 3.5 * along + 0.92 * ridge;
+            let (s, k) = hue.sin_cos();
+            let base = 126.0 + 12.0 * along + 18.0 * across + 87.0 * ridge;
+            let irid = 7.0 + 13.0 * ridge;
+            let glass = 0.188 + 0.22 * ridge + 0.050 * (1.0 - t);
+            let alpha = glass + (1.0 - glass) * ink;
+            let film = (1.0 - ink) * glass / alpha;
+            let root = 1.0 - t;
+            let vein = 39.0 + 19.0 * root + 24.0 * ridge;
+            let channel = |pigment: f32, glow: f32| pigment * (1.0 - film) + film * glow;
+            let rgb = rgb(
+                channel(vein + 10.0 * root, base + irid * s),
+                channel(vein, base + 8.0 + irid * (0.87 * k - 0.50 * s)),
+                channel(
+                    vein - 11.0 * root,
+                    base + 7.0 - irid * (0.87 * k + 0.50 * s),
+                ),
+            );
+            (rgb, alpha * cov * opacity)
+        },
     );
 }
 
 pub(super) fn draw(c: &mut Canvas<'_>, p: &Pose) {
-    let ground = 1.0 - p.flight;
-    let grooming =
-        ground * (1.0 - p.activity).powi(3) * ((p.time * 3.28).sin() * 2.8 + 0.55).clamp(0.0, 1.0);
+    let t = p.time;
+    let idle = (1.0 - p.flight) * (1.0 - p.activity).powi(2);
+    let grooming = idle
+        * ease(0.91 + 1.5 * (3.26 * t + 0.61 * (1.57 * t).sin()).sin() + 0.47 * (6.9 * t).cos());
+    let legs: [Leg; 6] =
+        std::array::from_fn(|i| Leg::new(p, if i < 3 { -1.0 } else { 1.0 }, i % 3, grooming));
     shadow(c, p.flight);
-    legs(c, p, grooming);
-    body(c, p, grooming);
-    // Exposure integrates two adjacent wing positions at speed, with the
-    // projected span and transparent veins still visible in the main pose.
-    let phase = p.time * TAU * 12.7;
-    let sweep = 0.242 + 0.035 * (p.time * 3.0).sin() + 1.13 * p.flight;
-    for side in [-1.0, 1.0] {
-        let base = sweep + side * 0.076 * p.lag;
-        if p.flight > 0.04 {
-            for lead in [-1.18, 1.18] {
-                wing(
-                    c,
-                    side,
-                    base + 0.56 * p.flight * (phase + lead).sin(),
-                    0.89,
-                    0.54 * p.flight,
-                    false,
-                );
-            }
+    for leg in &legs {
+        leg.shadow(c, p.flight);
+    }
+    for leg in &legs {
+        leg.segment(c, 0);
+        if leg.wipe < 0.04 {
+            leg.segment(c, 1);
+            leg.segment(c, 2);
         }
-        wing(
-            c,
-            side,
-            base + 0.56 * p.flight * phase.sin(),
-            1.0 - 0.31 * p.flight * phase.cos().abs(),
-            1.0 - 0.25 * p.flight,
-            true,
-        );
+    }
+    super::cuticle::fly(c, p, grooming);
+    for side in [-1.0, 1.0] {
+        wing(c, p, side);
+    }
+    // Only the raised forelegs pass above the face.
+    for leg in &legs {
+        if leg.wipe >= 0.04 {
+            leg.segment(c, 1);
+            leg.segment(c, 2);
+        }
     }
 }
