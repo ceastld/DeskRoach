@@ -1,5 +1,7 @@
 # Windows x64 release with the C runtime linked in and machine-local build
 # paths remapped in Rust panic messages. Run from a Visual Studio / SDK host.
+param([switch]$SpiderPreview)
+
 $ErrorActionPreference = 'Stop'
 $oldFlags = $env:CARGO_ENCODED_RUSTFLAGS
 Push-Location -LiteralPath $PSScriptRoot
@@ -9,7 +11,9 @@ try {
         if ($root) { $flags += "--remap-path-prefix=$root=/build" }
     }
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
-    cargo build --release --locked --bin deskroach
+    $features = @()
+    if ($SpiderPreview) { $features += '--features', 'spider-preview' }
+    cargo build --release --locked --bin deskroach @features
     if ($LASTEXITCODE) { throw 'Cargo release build failed.' }
     $exe = Get-Item -LiteralPath 'target/release/deskroach.exe'
     if ($exe.Attributes -band 0x441400) { throw 'The release must be a local file.' }

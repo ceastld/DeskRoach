@@ -23,7 +23,12 @@ fn main() {
     } else {
         None
     };
-    if let Err(e) = platform::run(Scene::new(seed), test_seconds) {
+    let mut scene = Scene::new(seed);
+    if cfg!(feature = "spider-preview") {
+        scene.select(Some(deskroach::Species::Spider));
+        scene.set_count(1);
+    }
+    if let Err(e) = platform::run(scene, test_seconds) {
         let msg: Vec<u16> = e.encode_utf16().chain([0]).collect();
         unsafe {
             MessageBoxW(

@@ -21,6 +21,22 @@ fn verify_art(s: &Scene) {
     }
 }
 #[test]
+fn tiny_silhouettes_keep_their_edges_and_transparency_at_every_zoom() {
+    let mut s = Scene::new(156);
+    s.select(None);
+    s.set_breeding(false);
+    for zoom in [0.7, 1., 1.5] {
+        s.scale = zoom;
+        for dpi in [1., 1.25, 1.5, 2.] {
+            for _ in 0..6 {
+                s.tick(1. / 60., 2560., 1440., dpi, None);
+                verify_art(&s);
+            }
+        }
+    }
+}
+
+#[test]
 fn all_species_can_hatch_and_their_offspring_match() {
     for species in Species::ALL {
         let mut s = Scene::new(900);

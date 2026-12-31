@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][ValidateRange(2, 120)][int]$Seconds,
+    [ValidateRange(1, 12)][int]$InitialCount = 3,
     [Parameter(Mandatory = $true)][scriptblock]$Run
 )
 
@@ -106,11 +107,11 @@ function Wait-DeskRoachState {
 $ctrl = [IntPtr]::Zero
 $child = Start-Process -FilePath $target.FullName -ArgumentList '--test-seconds',"$Seconds" -PassThru -WindowStyle Hidden
 try {
-    $initial = Wait-DeskRoachState -Count 3 -TimeoutMs 2300
+    $initial = Wait-DeskRoachState -Count $InitialCount -TimeoutMs 2300
     if ($child.MainModule.FileName -ne $target.FullName) { throw 'Process path mismatch.' }
     $ctrl = $initial.Control
-    if ($initial.ClickThrough -ne 3) { throw "WindowFromPoint passed $($initial.ClickThrough)/3." }
-    Write-Output "PASS PID $($child.Id), 3 visible sprites, all five styles, click-through at 3 centers."
+    if ($initial.ClickThrough -ne $InitialCount) { throw "WindowFromPoint passed $($initial.ClickThrough)/$InitialCount." }
+    Write-Output "PASS PID $($child.Id), $InitialCount visible, all five styles and click-through."
     & $Run $child $ctrl $initial
     [DeskRoachProbe]::Command($child, $ctrl, 4)
     if (-not $child.WaitForExit(1200) -or $child.ExitCode -ne 0) { throw 'Clean command exit failed.' }

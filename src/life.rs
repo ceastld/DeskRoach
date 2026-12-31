@@ -22,7 +22,7 @@ pub(super) struct Pair {
     center: V,
     angle: f32,
     contact: f32,
-    elapsed: f32,
+    time_left: f32,
     last_mouse: Option<(f32, f32)>,
 }
 
@@ -171,8 +171,8 @@ impl Scene {
                 }
                 let delta = b.pose.center - a.pose.center;
                 let mean = (a.pose.length + b.pose.length) * 0.5;
-                let mut score =
-                    delta.dot(delta).sqrt() / mean + 4.0 * (a.motion.alert + b.motion.alert);
+                let distance = delta.dot(delta).sqrt() / mean;
+                let mut score = distance + 4.0 * (a.motion.alert + b.motion.alert);
                 // Prefer a nearby adult that sat out the previous brood.
                 if self.broods > 0 {
                     for animal in [a, b] {
@@ -207,13 +207,21 @@ impl Scene {
                     continue;
                 }
                 best = score;
+                // On a long route, a tiny insect slows first for a seam and
+                // again for the meeting. With speed proportional to distance
+                // the time spent approaching grows logarithmically.
+                let extra = if self.desktop.multiple() && distance > 100.0 {
+                    (3.0 * (distance / 100.0).ln()).min(6.0)
+                } else {
+                    0.0
+                };
                 choice = Some(Pair {
                     ids: [i, j],
                     anchor: V(center.0 / w, center.1 / h),
                     center,
                     angle,
                     contact: 0.0,
-                    elapsed: 0.0,
+                    time_left: 10.0 + extra,
                     last_mouse: mouse,
                 });
             }
@@ -255,9 +263,13 @@ impl Scene {
         // Siblings inherit roughly the parents' average size. Variation in
         // size, tint and growth time keeps each brood from moving in lockstep.
         let variation = baby.motion.phase / TAU;
-        let factor = species.relative_size();
-        baby.base_len =
-            (n.base_len * (0.87 + variation * 0.26)).clamp(54.0 * factor, 86.0 * factor);
+        let inherited = n.base_len * (0.87 + variation * 0.26);
+        let reference = species.reference_length();
+        baby.base_len = if species == crate::Species::Roach {
+            inherited.clamp(54.0, 86.0)
+        } else {
+            inherited.clamp(0.92 * reference, 1.08 * reference)
+        };
         baby.life_left = 155.0 + variation * 55.0;
         baby.grow_seconds = 28.0 + 8.0 * variation;
         let len = baby.base_len * scale;
@@ -304,8 +316,8 @@ impl Scene {
                     1.45 * size,
                     self.bounds,
                 );
-                p.elapsed += dt;
-                if p.disturbed(&self.animals, mouse) || p.elapsed > 10.0 {
+                p.time_left -= dt;
+                if p.disturbed(&self.animals, mouse) || p.time_left < 0.0 {
                     for id in p.ids {
                         self.animals[id].motion.scatter();
                     }

@@ -7,6 +7,9 @@ license = "MIT"
 repository = "https://github.com/ceastld/DeskRoach"
 build = "build.rs"
 
+[features]
+spider-preview = []
+
 [dependencies]
 png = "0.17.16"
 rayon = "1.11"

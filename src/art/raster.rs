@@ -63,6 +63,37 @@ pub(super) struct Canvas<'a> {
 }
 
 impl Canvas<'_> {
+    pub(super) fn supersample<const N: usize>(self, draw: impl FnOnce(Canvas)) {
+        let side = self.stride as usize;
+        let pitch = side * N;
+        let mut samples = vec![0; pitch * pitch];
+        draw(Canvas {
+            pixels: &mut samples,
+            stride: pitch as i32,
+            origin: self.origin * N as f32,
+            length: self.length * N as f32,
+            axis: self.axis,
+        });
+        // Sum pairs of channels independently. At most 16 samples per
+        // pixel, so no sum can carry into the next 16-bit lane.
+        const MASK: u32 = 0x00ff00ff;
+        let count = (N * N) as u32;
+        let round = (count / 2) * 0x00010001;
+        for (y, row) in self.pixels.chunks_exact_mut(side).enumerate() {
+            for (x, px) in row.iter_mut().enumerate() {
+                let (mut rb, mut ag) = (round, round);
+                for j in 0..N {
+                    let i = (y * N + j) * pitch + x * N;
+                    for &s in &samples[i..i + N] {
+                        rb += s & MASK;
+                        ag += (s >> 8) & MASK;
+                    }
+                }
+                *px = ((rb / count) & MASK) | (((ag / count) & MASK) << 8);
+            }
+        }
+    }
+
     pub fn screen(&self, point: V) -> V {
         self.origin + (self.axis * point.0 + self.axis.perp() * point.1) * self.length
     }

@@ -29,12 +29,23 @@ impl Species {
             Self::Fly => "苍蝇",
         }
     }
-    fn relative_size(self) -> f32 {
+    // Logical pixels at 100% scale, excluding legs, wings and antennae.
+    fn adult_length(self, ordinal: usize) -> f32 {
+        let reference = self.reference_length();
+        if self == Self::Roach {
+            // Retain the wider range of sizes of the original colony.
+            return [
+                reference, 62., 71., 84., 56., 69., 73., 64., 54., 82., 78., 59.,
+            ][ordinal % 12];
+        }
+        reference * [1.0, 0.94, 1.06, 1.08, 0.92, 1.02, 0.96, 1.04][ordinal % 8]
+    }
+    fn reference_length(self) -> f32 {
         match self {
-            Self::Roach => 1.0,
-            Self::Spider => 0.71,
-            Self::Ant => 0.45,
-            Self::Fly => 0.59,
+            Self::Roach => 72.0,
+            Self::Spider => 22.0,
+            Self::Ant => 8.0,
+            Self::Fly => 12.0,
         }
     }
 }
@@ -140,10 +151,12 @@ impl Scene {
     fn add(&mut self, scale: f32, species: Species) {
         let seed = self.seed;
         let i = self.animals.len();
-        let base_len = [
-            78.0, 62.0, 71.0, 84.0, 56.0, 69.0, 73.0, 64.0, 54.0, 82.0, 72.0, 59.0,
-        ][i % 12]
-            * species.relative_size();
+        let ordinal = self
+            .animals
+            .iter()
+            .filter(|a| a.pose.species == species)
+            .count();
+        let base_len = species.adult_length(ordinal);
         let length = base_len * scale;
         let (left, top, right, bottom) = self.desktop.spawn_rect(i, self.bounds);
         let create = |s| {
@@ -238,12 +251,7 @@ impl Scene {
         let mouse = mouse.filter(|_| self.flee);
         for a in &mut self.animals {
             let p = &mut a.pose;
-            let pos = V(a.motion.x, a.motion.y);
-            p.center = if self.desktop.multiple() {
-                self.desktop.safe_point(pos, 0.5, self.bounds)
-            } else {
-                pos
-            };
+            p.center = self.desktop.walkable(V(a.motion.x, a.motion.y));
             a.motion.x = p.center.0;
             a.motion.y = p.center.1;
             a.motion.walls = self.desktop.walls(p.center);
@@ -290,13 +298,9 @@ impl Scene {
         self.scatter_pending = false;
         self.separate(dt);
         for a in &mut self.animals {
-            a.pose.center = V(a.motion.x, a.motion.y);
-            if self.desktop.multiple() {
-                let pos = self.desktop.safe_point(a.pose.center, 0.5, self.bounds);
-                a.pose.center = pos;
-                a.motion.x = pos.0;
-                a.motion.y = pos.1;
-            }
+            a.pose.center = self.desktop.walkable(V(a.motion.x, a.motion.y));
+            a.motion.x = a.pose.center.0;
+            a.motion.y = a.pose.center.1;
             if a.feeding.is_some() && a.motion.speed < a.pose.length * 0.25 {
                 let bite = (a.pose.time * 28.0).sin();
                 a.pose.center =
@@ -367,6 +371,85 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mixed_adults_scale_from_the_same_logical_ruler() {
+        let mut s = Scene::new(81);
+        s.select(None);
+        for (zoom, dpi) in [(1., 1.), (0.7, 1.), (1.5, 1.5), (1., 2.)] {
+            s.scale = zoom;
+            s.tick(1. / 60., 3840., 2160., dpi, None);
+            for (species, size) in [
+                (Species::Roach, 72.),
+                (Species::Spider, 22.),
+                (Species::Fly, 12.),
+                (Species::Ant, 8.),
+            ] {
+                let a = s
+                    .animals
+                    .iter()
+                    .find(|a| a.pose.species == species)
+                    .unwrap();
+                let expected = size * zoom * dpi;
+                assert!((a.pose.length - expected).abs() < 0.001, "{species:?}");
+                assert_eq!(a.canvas, Pose::size_for(expected));
+            }
+        }
+    }
+
+    #[test]
+    fn small_animals_can_cross_at_subpixel_speeds_and_raise_a_brood() {
+        for species in Species::ALL {
+            let mut s = Scene::new(23);
+            s.set_displays(&[(0., 0., 2560., 1440.), (2560., 0., 4480., 1200.)]);
+            s.select(Some(species));
+            s.set_count(2);
+            s.set_breeding(false);
+            s.scale = 0.7;
+            let tick = |s: &mut Scene| s.tick(1. / 120., 4480., 1440., 1., None);
+            tick(&mut s);
+            assert!(s.animals[0].pose.center.0 < 2560.);
+            for _ in 0..64 {
+                tick(&mut s);
+            }
+            assert!(
+                s.animals[0].pose.center.0 > 2560.,
+                "stuck at seam: {species:?}"
+            );
+            s.pair_now();
+            for _ in 0..120 * 15 {
+                tick(&mut s);
+            }
+            assert_eq!(s.population_of(species), 5, "failed to hatch: {species:?}");
+            for a in &s.animals[2..] {
+                let size = a.base_len / species.reference_length();
+                assert!((0.75..1.2).contains(&size));
+                assert!(a.pose.length < a.base_len * s.scale);
+                assert_eq!(a.canvas, Pose::size_for(a.base_len * s.scale));
+            }
+        }
+    }
+
+    #[test]
+    fn ants_on_distant_displays_can_finish_a_meeting() {
+        let mut s = Scene::new(9);
+        s.select(Some(Species::Ant));
+        s.set_count(2);
+        s.set_breeding(false);
+        s.scale = 0.7;
+        s.set_displays(&[(0., 0., 3840., 2160.), (3840., 0., 7680., 2160.)]);
+        let tick = |s: &mut Scene| s.tick(1. / 60., 7680., 2160., 1., None);
+        tick(&mut s);
+        s.animals[0].motion.x = 100.;
+        s.animals[0].motion.y = 100.;
+        s.animals[1].motion.x = 7000.;
+        s.animals[1].motion.y = 2000.;
+        s.pair_now();
+        for _ in 0..60 * 21 {
+            tick(&mut s);
+        }
+        assert_eq!(s.population_of(Species::Ant), 5);
+    }
+
     #[test]
     fn first_adult_walks_over_the_seam_and_no_eggs_land_in_gaps() {
         for seed in 1..9 {

@@ -86,6 +86,21 @@ impl Desktop {
         inside(self.spawn_rect(self.nearest(p), bounds), p, margin)
     }
 
+    // Slow animals may travel less than half a pixel per frame. Apply the
+    // visibility margin only at outer walls, never at a shared display seam.
+    pub fn walkable(&self, p: V) -> V {
+        if !self.multiple() {
+            return p;
+        }
+        let screen = self.screens[self.nearest(p)];
+        let inset = inside(screen, p, 0.5);
+        if inset.0 == p.0 && inset.1 == p.1 {
+            return p;
+        }
+        let clipped = inside(screen, p, 0.0);
+        inside(self.walls(clipped).unwrap_or(screen), clipped, 0.5)
+    }
+
     // Horizontal and vertical ray extents through contiguous physical screens.
     // Where the two edges overlap there is no wall for the steering code.
     pub fn walls(&self, p: V) -> Option<Rect> {
@@ -158,6 +173,10 @@ mod tests {
         assert!(via.0 > 2560. && via.1 < 1200.);
         let q = d.safe_point(V(3000., 1300.), 65., V(4480., 1440.));
         assert!(q.1 <= 1135.);
+        assert_eq!(d.walkable(V(2559.875, 600.)).0, 2559.875);
+        assert_eq!(d.walkable(V(2560.125, 600.)).0, 2560.125);
+        assert_eq!(d.walkable(V(2560.125, 1280.)).0, 2559.5);
+        assert_eq!(d.walkable(V(2880., 1300.)).1, 1199.5);
     }
     #[test]
     fn route_through_vertical_and_horizontal_seams() {
@@ -167,6 +186,8 @@ mod tests {
             (900., 900., 1900., 1600.),
         ]);
         let target = V(1250., 1500.);
+        assert_eq!(d.walkable(V(100., 699.875)).1, 699.875);
+        assert_eq!(d.walkable(V(100., 700.125)).1, 700.125);
         let step = d.route(V(100., 450.), target, 50.).unwrap();
         assert!(step.1 > 700.);
         let step = d.route(step, target, 50.).unwrap();
