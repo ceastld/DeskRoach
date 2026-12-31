@@ -2,9 +2,11 @@
 
 用 Rust 和 Win32 写的桌面蟑螂动画。三只小强会贴着屏幕边缘爬，在光标靠近时四散，安静一会儿又会凑在一起。它们能穿过相邻显示器的接缝，还会配对、产卵、孵出下一窝。
 
-[下载 Windows x64 单文件版](https://github.com/ceastld/DeskRoach/releases/latest/download/DeskRoach.exe) · [版本记录](https://github.com/ceastld/DeskRoach/releases) · [MIT 许可证](LICENSE)
+[下载 Windows x64 单文件版](https://github.com/ceastld/DeskRoach/releases/latest/download/DeskRoach.exe) · [安装 Quicker 动作](https://getquicker.net/Sharedaction?code=dde003ee-e8e6-4edb-9840-5a63b4fb166f) · [版本记录](https://github.com/ceastld/DeskRoach/releases) · [MIT 许可证](LICENSE)
 
 双击 **DeskRoach.exe** 即可运行。**按 Ctrl + Alt + Q 或再次双击程序即可退出**。若快捷键已被其他程序占用，可用托盘菜单退出。
+
+使用 Quicker 时，首次触发「桌面小强」会自动下载程序，之后复用本机缓存。再次触发动作即可退出。
 
 <details>
 <summary>查看配对与孵化动图（包含写实昆虫）</summary>

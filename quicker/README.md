@@ -1,5 +1,9 @@
 # Quicker 依赖发布
 
+[安装「桌面小强」动作](https://getquicker.net/Sharedaction?code=dde003ee-e8e6-4edb-9840-5a63b4fb166f) · [查看动作的两步执行逻辑](action-program.json)
+
+仓库中的 JSON 是从 Quicker V2 发布源提取的 `operationPayload`，供审阅和维护。安装时使用上面的分享链接即可。
+
 桌面小强使用 Quicker 官方依赖库中的公开包 `cea.deskroach`。Quicker 1.x 和 2.0 共用同一份独立 Windows x64 程序。ZIP 根目录仅包含 `DeskRoach.exe`，不需要 .NET 启动器或第二个依赖包。
 
 动作中用 `sys:dependencycheck` 查询包名和三段最低版本（例如 `1.1.0`），从返回的依赖目录启动 `DeskRoach.exe`，并允许动作在启动后立即结束。客户端负责下载和缓存。不要把某一次上传的下载地址写死在动作中。再次运行动作会触发程序本身的单实例退出逻辑。
