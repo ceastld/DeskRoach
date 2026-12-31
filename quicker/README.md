@@ -10,6 +10,8 @@
 
 ## 准备
 
+正式版本使用[仓库发布流程](../RELEASE.md)。选择 `github-and-quicker` 会将通过 CI 的同一份 ZIP 上传到官方库。下列命令用于联调、验证和故障恢复。恢复上传时从 CI 取回原始文件，跳过本地构建。
+
 在 Windows x64 上使用 PowerShell 7.4 及以上版本。在项目根目录执行下列命令，将 `$script` 改为此脚本的实际路径。联网步骤需要已通过 `quicker login` 登录、有相应权限且支持 `quicker dep` 的独立 CLI。脚本不读取或保存登录凭据。
 
 ```powershell
