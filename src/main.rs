@@ -29,7 +29,7 @@ fn main() {
             MessageBoxW(
                 std::ptr::null_mut(),
                 msg.as_ptr(),
-                w!("桌面小强"),
+                w!("桌面宠物"),
                 MB_ICONERROR | MB_OK,
             );
         }

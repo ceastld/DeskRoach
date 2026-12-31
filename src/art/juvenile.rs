@@ -8,7 +8,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn rgb(r: f32, g: f32, b: f32) -> u32 {
+pub(super) fn rgb(r: f32, g: f32, b: f32) -> u32 {
     let byte = |c: f32| c.clamp(0.0, 255.0) as u32;
     (byte(r) << 16) | (byte(g) << 8) | byte(b)
 }
@@ -20,7 +20,7 @@ fn glint(dx: f32, dy: f32) -> f32 {
 
 // Walk only the bounding rectangle of the projected body. This is important
 // for hatchlings, which occupy a small part of their retained adult surface.
-fn shade(c: &mut Canvas, bounds: V, mut sample: impl FnMut(f32, f32) -> (u32, f32)) {
+pub(super) fn shade(c: &mut Canvas, bounds: V, mut sample: impl FnMut(f32, f32) -> (u32, f32)) {
     let axis = c.axis;
     let side = axis.perp();
     let extent = V(
@@ -123,6 +123,7 @@ impl Juvenile {
 }
 
 pub(crate) struct Egg {
+    pub species: crate::Species,
     pub center: V,
     pub heading: f32,
     pub length: f32,
@@ -156,6 +157,45 @@ impl Egg {
         let across = key.dot(axis.perp());
         let aa = 1.0 / self.length;
         let split = smooth(0.88, 1.0, p);
+        if self.species != crate::Species::Roach {
+            if self.species == crate::Species::Spider {
+                shade(&mut c, V(0.5, 0.49), |s, t| {
+                    let radius = (s * 2.18).powi(2) + (t * 2.36).powi(2);
+                    let fiber = 0.035 * (s * 130.0 + (t * 30.0).sin() * 5.0).sin();
+                    let light = (1.0 - 0.47 * radius + 0.3 * (s * along + t * across) + fiber)
+                        .clamp(0.0, 1.0);
+                    let crack = (1.0
+                        - smooth(0.01, 0.08, (s + t * 0.24 + 0.027 * (34.0 * t).sin()).abs()))
+                        * split;
+                    let l = light * (1.0 - 0.9 * crack);
+                    (
+                        rgb(236.0 * l, 209.0 * l, 160.0 * l),
+                        1.0 - smooth(1.0 - aa * 2.4, 1.0 + aa * 2.4, radius),
+                    )
+                });
+            } else {
+                for i in 0..5 {
+                    let u = i as f32;
+                    let a = V((u - 2.0) * 0.177, 0.065 * (u * 3.7).cos());
+                    let b = V::angle(1.0 + 0.25 * (u * 2.6).sin()) * (0.19 + 0.06 * split);
+                    c.stroke(a - b, a + b, 0.103, 0.092, 0x593a24, 0.92);
+                    c.stroke(
+                        a - b,
+                        a + b,
+                        0.079,
+                        0.071,
+                        if self.species == crate::Species::Ant {
+                            0xe5c396
+                        } else {
+                            0xd5c5a8
+                        },
+                        1.0,
+                    );
+                    c.stroke(a - b * 0.8, a + b * 0.3, 0.038, 0.022, 0xffefcf, 0.84);
+                }
+            }
+            return (x, y);
+        }
         let detail = smooth(10.0, 37.0, self.length);
         shade(&mut c, V(0.51, 0.30), |s, t| {
             let lx = 2.03 * s;
@@ -201,6 +241,7 @@ mod tests {
     fn egg_shakes_open_without_clipping_or_resizing() {
         for len in [11.0, 26.0, 65.0] {
             let mut egg = Egg {
+                species: crate::Species::Roach,
                 center: V(521.3, 120.8),
                 heading: 1.29,
                 length: len,

@@ -1,14 +1,23 @@
+mod ant;
+mod bugs;
+mod fly;
 mod juvenile;
 mod limbs;
 mod raster;
+mod remains;
 mod shell;
+mod spider;
 
+use crate::Species;
 pub(crate) use juvenile::Egg;
 use raster::Canvas;
 pub(crate) use raster::V;
+pub(crate) use remains::Remains;
 pub(crate) use shell::Shell;
 
 pub(crate) struct Pose {
+    pub species: Species,
+    pub flight: f32,
     pub center: V,
     pub bounds: V,
     pub heading: f32,
@@ -47,14 +56,21 @@ impl Pose {
             axis,
             length: self.length,
         };
-        let juvenile = juvenile::Juvenile::new(self.maturity);
-        shell::shadow(&mut canvas, bob, 1.0 + juvenile.width);
-        limbs::legs(&mut canvas, self);
-        limbs::feelers(&mut canvas, self);
-        let roll = lean * 0.045 + self.lag * 0.048;
-        shell.draw(&mut canvas, self.tint, roll, juvenile.fresh);
-        if self.maturity < 1.0 {
-            juvenile.draw(&mut canvas, self.tint, roll);
+        match self.species {
+            Species::Ant => ant::draw(&mut canvas, self),
+            Species::Spider => spider::draw(&mut canvas, self),
+            Species::Fly => fly::draw(&mut canvas, self),
+            Species::Roach => {
+                let juvenile = juvenile::Juvenile::new(self.maturity);
+                shell::shadow(&mut canvas, bob, 1.0 + juvenile.width);
+                limbs::legs(&mut canvas, self);
+                limbs::feelers(&mut canvas, self);
+                let roll = lean * 0.045 + self.lag * 0.048;
+                shell.draw(&mut canvas, self.tint, roll, juvenile.fresh);
+                if self.maturity < 1.0 {
+                    juvenile.draw(&mut canvas, self.tint, roll);
+                }
+            }
         }
         (x, y)
     }

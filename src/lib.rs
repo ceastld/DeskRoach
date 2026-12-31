@@ -1,13 +1,43 @@
 //! DeskRoach — animation independent of the desktop or the video frame rate.
 mod art;
+mod colony;
 mod desktop;
 mod life;
 mod motion;
 
-use art::{Pose, Shell, V};
+use art::{Pose, Remains, Shell, V};
 use life::Cycle;
 use motion::Motion;
 use std::f32::consts::{PI, TAU};
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
+pub enum Species {
+    #[default]
+    Roach,
+    Spider,
+    Ant,
+    Fly,
+}
+
+impl Species {
+    pub const ALL: [Self; 4] = [Self::Roach, Self::Spider, Self::Ant, Self::Fly];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Roach => "蟑螂",
+            Self::Spider => "蜘蛛",
+            Self::Ant => "蚂蚁",
+            Self::Fly => "苍蝇",
+        }
+    }
+    fn relative_size(self) -> f32 {
+        match self {
+            Self::Roach => 1.0,
+            Self::Spider => 0.71,
+            Self::Ant => 0.45,
+            Self::Fly => 0.59,
+        }
+    }
+}
 
 struct Insect {
     motion: Motion,
@@ -16,6 +46,10 @@ struct Insect {
     grow_seconds: f32,
     last_brood: u32,
     canvas: i32,
+    life_left: f32,
+    feeding: Option<(V, f32)>,
+    id: u64,
+    trail_wait: f32,
 }
 
 pub struct Scene {
@@ -25,6 +59,14 @@ pub struct Scene {
     pub flee: bool,
     pub breeding: bool,
     pub limit: usize,
+    pub aging: bool,
+    pub scavenging: bool,
+    species: Option<Species>,
+    start_count: usize,
+    current_scale: f32,
+    remains: Vec<Remains>,
+    kill_pending: bool,
+    trail: Vec<(V, f32, u64)>,
     cycle: Cycle,
     manual: bool,
     broods: u32,
@@ -45,6 +87,14 @@ impl Scene {
             flee: true,
             breeding: true,
             limit: 24,
+            aging: true,
+            scavenging: true,
+            species: Some(Species::Roach),
+            start_count: 3,
+            current_scale: 1.0,
+            remains: Vec::new(),
+            kill_pending: false,
+            trail: Vec::new(),
             cycle: Cycle::Waiting(2.2),
             manual: false,
             broods: 0,
@@ -67,11 +117,13 @@ impl Scene {
         }
     }
     pub fn layers(&self) -> usize {
-        self.animals.len() + usize::from(self.cycle.egg().is_some())
+        self.animals.len() + self.remains.len() + usize::from(self.cycle.egg().is_some())
     }
     pub fn size(&self, index: usize) -> i32 {
         if let Some(a) = self.animals.get(index) {
             a.canvas
+        } else if let Some(body) = self.remains.get(index - self.animals.len()) {
+            body.size()
         } else {
             self.cycle.egg().expect("invalid layer").size()
         }
@@ -79,16 +131,19 @@ impl Scene {
     pub fn paint(&self, index: usize, pixels: &mut [u32]) -> (i32, i32) {
         if let Some(a) = self.animals.get(index) {
             a.pose.paint(&self.shell, pixels, a.canvas)
+        } else if let Some(body) = self.remains.get(index - self.animals.len()) {
+            body.paint(pixels)
         } else {
             self.cycle.egg().expect("invalid layer").paint(pixels)
         }
     }
-    fn add(&mut self, scale: f32) {
+    fn add(&mut self, scale: f32, species: Species) {
         let seed = self.seed;
         let i = self.animals.len();
         let base_len = [
             78.0, 62.0, 71.0, 84.0, 56.0, 69.0, 73.0, 64.0, 54.0, 82.0, 72.0, 59.0,
-        ][i % 12];
+        ][i % 12]
+            * species.relative_size();
         let length = base_len * scale;
         let (left, top, right, bottom) = self.desktop.spawn_rect(i, self.bounds);
         let create = |s| {
@@ -119,7 +174,10 @@ impl Scene {
             }
         }
         self.seed = self.seed.wrapping_add(1);
+        motion.kind = species;
         let pose = Pose {
+            species,
+            flight: 0.0,
             center: V(motion.x, motion.y),
             bounds: self.bounds,
             heading: motion.angle,
@@ -133,6 +191,10 @@ impl Scene {
             maturity: 1.0,
         };
         self.animals.push(Insect {
+            id: self.seed,
+            trail_wait: 0.0,
+            life_left: 62.0 + motion.phase / TAU * 31.0 + (i % 6) as f32 * 16.0,
+            feeding: None,
             motion,
             canvas: pose.size(),
             pose,
@@ -145,26 +207,33 @@ impl Scene {
         if self.paused || w <= 0.0 || h <= 0.0 {
             return;
         }
-        self.count = self.count.clamp(1, 24);
+        self.count = self.count.min(24);
         let dt = dt.clamp(0.0, 0.10);
         let scale = (dpi_scale * self.scale)
             .clamp(0.5, 4.0)
             .min(w.min(h) / 360.0)
             .max(0.3);
         let old = self.bounds;
+        self.current_scale = scale;
         self.bounds = V(w, h);
         if self.count < self.animals.len() {
             self.animals.truncate(self.count);
             self.cycle = Cycle::Waiting(2.2);
         }
         if old.0 > 0.0 && old.1 > 0.0 && (old.0 != w || old.1 != h) {
+            self.trail.clear();
+            for body in &mut self.remains {
+                body.center.0 *= w / old.0;
+                body.center.1 *= h / old.1;
+            }
             for a in &mut self.animals {
                 a.motion.x *= w / old.0;
                 a.motion.y *= h / old.1;
             }
         }
         while self.animals.len() < self.count {
-            self.add(scale);
+            let kind = self.kind_at(self.animals.len());
+            self.add(scale, kind);
         }
         let mouse = mouse.filter(|_| self.flee);
         for a in &mut self.animals {
@@ -184,7 +253,10 @@ impl Scene {
             // A growing nymph keeps a single bitmap and HWND for its entire life.
             a.canvas = Pose::size_for(adult_len);
         }
+        self.age_colony(dt, scale);
         self.advance_cycle(dt, scale, mouse);
+        self.assign_food(dt, mouse);
+        self.ant_paths(dt);
         for (index, a) in self.animals.iter_mut().enumerate() {
             let m = &mut a.motion;
             let p = &mut a.pose;
@@ -193,7 +265,7 @@ impl Scene {
             if self.scatter_pending {
                 m.scatter();
             }
-            if let Some((target, face)) = self.cycle.goal(index, p.length) {
+            if let Some((target, face)) = self.cycle.goal(index, p.length).or(a.feeding) {
                 let target = self
                     .desktop
                     .route(p.center, target, p.length)
@@ -207,6 +279,10 @@ impl Scene {
             p.time += dt;
             p.phase = m.phase;
             p.alert = m.alert;
+            if p.species == Species::Fly {
+                let air = ((m.speed / p.length - 2.0) / 3.0).clamp(0.0, 1.0);
+                p.flight += (air - p.flight) * (1.0 - (-14.0 * dt).exp());
+            }
             let effort = (m.speed / (p.length * 3.0) + 0.35 * p.lag.abs()).clamp(0.0, 1.0);
             p.activity += (effort - p.activity) * (1.0 - (-20.0 * dt).exp());
             p.heading = m.angle + 0.024 * m.phase.sin() * p.activity;
@@ -221,6 +297,12 @@ impl Scene {
                 a.motion.x = pos.0;
                 a.motion.y = pos.1;
             }
+            if a.feeding.is_some() && a.motion.speed < a.pose.length * 0.25 {
+                let bite = (a.pose.time * 28.0).sin();
+                a.pose.center =
+                    a.pose.center + V::angle(a.pose.heading) * (a.pose.length * 0.014 * bite);
+                a.pose.heading += 0.027 * (a.pose.time * 14.0).sin();
+            }
         }
     }
     // Separate touching elliptical bodies along their line of centers. Limit
@@ -231,12 +313,15 @@ impl Scene {
             let a = &mut right[0];
             for (j, b) in left.iter_mut().enumerate() {
                 let d = V(a.motion.x - b.motion.x, a.motion.y - b.motion.y);
+                if a.pose.flight > 0.45 || b.pose.flight > 0.45 {
+                    continue;
+                }
                 let dist2 = d.dot(d);
                 if dist2 > (a.pose.length + b.pose.length).powi(2) * 0.38 {
                     continue;
                 }
-                let fixed_a = self.cycle.is_partner(i);
-                let fixed_b = self.cycle.is_partner(j);
+                let fixed_a = self.cycle.is_partner(i) || a.feeding.is_some();
+                let fixed_b = self.cycle.is_partner(j) || b.feeding.is_some();
                 if fixed_a && fixed_b {
                     continue;
                 }
@@ -254,7 +339,12 @@ impl Scene {
                     d * (1.0 / dist)
                 };
                 let support = |p: &Pose| {
-                    p.length * (0.041 + 0.209 * n.dot(V::angle(p.heading)).powi(2)).sqrt()
+                    let width = if p.species == Species::Spider {
+                        0.129
+                    } else {
+                        0.041
+                    };
+                    p.length * (width + (0.25 - width) * n.dot(V::angle(p.heading)).powi(2)).sqrt()
                 };
                 let overlap = support(&a.pose) + support(&b.pose) - dist;
                 if overlap <= 0.0 {

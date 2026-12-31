@@ -48,6 +48,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scale = args.get(3).map_or(Ok(1.75), |v| v.parse::<f32>())?;
     let still = args.get(4).map_or(Ok(0), |v| v.parse::<usize>())?;
     let mut scene = Scene::new(seed);
+    let mode = args.get(5).map_or("roach", String::as_str);
+    match mode {
+        "mixed" => scene.select(None),
+        "spider" => scene.select(Some(deskroach::Species::Spider)),
+        "ant" => scene.select(Some(deskroach::Species::Ant)),
+        "fly" => scene.select(Some(deskroach::Species::Fly)),
+        "meal" => scene.set_breeding(false),
+        "roach" => {}
+        _ => return Err("Use roach, mixed, spider, ant, fly or meal".into()),
+    }
     let mut output = if path.ends_with(".mp4") {
         Some(
             Command::new("ffmpeg")
@@ -88,6 +98,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut out = bg.clone();
     let mut buf = Vec::new();
     for frame in 0..if output.is_some() { 780 } else { still + 1 } {
+        if frame == 84 && mode == "meal" {
+            scene.expire_one();
+        }
         scene.tick(1.0 / 60.0, W as f32, H as f32, scale, None);
         if output.is_none() && frame != still {
             continue;

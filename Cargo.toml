@@ -1,8 +1,8 @@
 [package]
 name = "deskroach"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
-description = "Click-through desktop cockroaches for Windows with multi-monitor roaming and an animated life cycle."
+description = "Four species of animated desktop pets for Windows with multi-monitor roaming, breeding and scavenging."
 license = "MIT"
 repository = "https://github.com/ceastld/DeskRoach"
 build = "build.rs"

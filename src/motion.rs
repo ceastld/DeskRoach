@@ -1,5 +1,6 @@
 //! Distances used by the steering logic are in body lengths.
 use crate::art::V;
+use crate::Species;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 fn wrap(angle: f32) -> f32 {
@@ -29,6 +30,8 @@ enum Mode {
 }
 
 pub struct Motion {
+    pub kind: Species,
+    pub trail_heading: Option<f32>,
     pub x: f32,
     pub y: f32,
     pub angle: f32,
@@ -55,6 +58,8 @@ impl Motion {
         let inward = (height * 0.5 - y).atan2(width * 0.5 - x);
         let angle = wrap(inward + rng.uniform(-1.85, 1.85));
         Self {
+            kind: Species::Roach,
+            trail_heading: None,
             x,
             y,
             angle,
@@ -146,7 +151,10 @@ impl Motion {
 
     fn advance_gait(&mut self, travel: f32, turn: f32, len: f32, h: f32) {
         // Keep the cadence below the point where the legs strobe at 60 Hz.
-        let stride = 0.46 * (0.54 + 0.46 * (self.speed / (len * 3.0)).min(1.0));
+        let stride = match self.kind {
+            Species::Spider | Species::Ant => 0.68,
+            _ => 0.46 * (0.54 + 0.46 * (self.speed / (len * 3.0)).min(1.0)),
+        };
         let cycles = ((travel / len + 0.15 * turn.abs()) / stride).min(18.0 * h);
         self.phase = (self.phase + TAU * cycles).rem_euclid(TAU);
     }
@@ -225,6 +233,55 @@ impl Motion {
             self.veer_time = 0.0;
             return;
         }
+        if self.kind != Species::Roach {
+            let rest_chance = match self.kind {
+                Species::Spider => 0.86,
+                Species::Ant => 0.18,
+                _ => 0.72,
+            };
+            if self.mode != Mode::Rest && self.rng.uniform(0.0, 1.0) < rest_chance {
+                let (lo, hi) = match self.kind {
+                    Species::Spider => (0.45, 2.7),
+                    Species::Ant => (0.04, 0.25),
+                    _ => (0.48, 2.1),
+                };
+                let duration = self.rng.uniform(lo, hi);
+                self.rest(duration);
+                return;
+            }
+            self.mode = Mode::Roam;
+            let (speed, span, spread) = match self.kind {
+                Species::Spider => (
+                    self.rng.uniform(5.2, 10.6),
+                    self.rng.uniform(0.14, 0.46),
+                    1.38,
+                ),
+                Species::Ant => (
+                    self.rng.uniform(3.3, 6.7),
+                    self.rng.uniform(0.42, 1.5),
+                    0.71,
+                ),
+                _ if self.rng.uniform(0.0, 1.0) < 0.28 => (
+                    self.rng.uniform(0.5, 1.4),
+                    self.rng.uniform(0.18, 0.75),
+                    0.55,
+                ),
+                _ => (
+                    self.rng.uniform(11.0, 19.0),
+                    self.rng.uniform(0.24, 0.88),
+                    2.1,
+                ),
+            };
+            self.aim = if d < 1.0 {
+                edge as f32 * FRAC_PI_2 + PI + self.rng.uniform(-0.9, 0.9)
+            } else {
+                self.angle + self.rng.uniform(-spread, spread)
+            };
+            self.pace = speed;
+            self.time_left = span;
+            self.veer_time = 0.0;
+            return;
+        }
         if self.mode != Mode::Rest && self.rng.uniform(0.0, 1.0) < 0.61 {
             let duration = if self.rng.uniform(0.0, 1.0) < 0.67 {
                 self.rng.uniform(0.07, 0.37)
@@ -272,7 +329,8 @@ impl Motion {
                 continue;
             }
             let normal = edge as f32 * FRAC_PI_2;
-            if self.alert <= 0.0 && self.rng.uniform(0.0, 1.0) < 0.14 {
+            if self.alert <= 0.0 && self.kind == Species::Roach && self.rng.uniform(0.0, 1.0) < 0.14
+            {
                 self.mode = Mode::Hide(edge);
                 self.aim = normal + self.rng.uniform(-0.31, 0.31);
                 self.pace = 3.8;
@@ -309,7 +367,21 @@ impl Motion {
             let correction = ((gaps[edge] - 0.46) * 0.94).clamp(-0.89, 0.67);
             self.aim = edge as f32 * FRAC_PI_2 + side * (FRAC_PI_2 - correction);
         }
-        self.aim + self.veer
+        if self.kind == Species::Ant
+            && self.alert == 0.0
+            && self.mode == Mode::Roam
+            && gaps.iter().all(|&gap| gap > 0.95)
+        {
+            if let Some(scent) = self.trail_heading {
+                self.aim += wrap(scent - self.aim).clamp(-5.6 * dt, 5.6 * dt);
+            }
+        }
+        let drift = if self.kind == Species::Fly && self.pace > 7.0 {
+            0.29 * (self.time_left * 16.0).sin()
+        } else {
+            0.0
+        };
+        self.aim + self.veer + drift
     }
 
     pub fn step(&mut self, dt: f32, width: f32, height: f32, len: f32, mouse: Option<(f32, f32)>) {
@@ -348,7 +420,11 @@ impl Motion {
             } else {
                 wrap(self.steer(h) - self.angle)
             };
-            let max_turn = 11.4 + 14.5 * self.alert;
+            let max_turn = match self.kind {
+                Species::Fly => 19.0,
+                Species::Spider => 15.3,
+                _ => 11.4,
+            } + 14.5 * self.alert;
             let turn = (error * (19.0 + 12.0 * self.alert)).clamp(-max_turn, max_turn) * h;
             self.angle = wrap(self.angle + turn);
             let target = self.pace * len * error.cos().max(0.0);

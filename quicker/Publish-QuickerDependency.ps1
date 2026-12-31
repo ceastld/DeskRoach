@@ -158,7 +158,7 @@ try {
         if (!$uri) {
             if ($Mode -eq 'Verify') { throw "No remote package for $name $version." }
             $upload = @('dep','upload','--file',$zip,'--name',$name,'--version',$version,
-                '--description','桌面小强 · DeskRoach 桌面动画，Windows x64。','--public')
+                '--description','桌面宠物 · DeskRoach 桌面动画，Windows x64。','--public')
             if ($Mode -eq 'Check') {
                 [void](Invoke-DeskRoachCli ($upload + '--dry-run'))
                 $status = 'dry-run'

@@ -22,6 +22,7 @@ fn painted_mass(scene: &Scene, index: usize) -> u64 {
 fn automatic_breeding_reaches_the_cap_and_all_young_mature() {
     for seed in 0..12 {
         let mut scene = Scene::new(seed);
+        scene.aging = false;
         assert_eq!(scene.limit, 24);
         scene.set_limit(12);
         let mut paired = false;
@@ -119,6 +120,7 @@ fn limit_changes_and_resets_never_leave_a_phantom_egg() {
 #[test]
 fn display_changes_preserve_the_colony() {
     let mut s = Scene::new(3852);
+    s.aging = false;
     s.set_limit(24);
     for second in 0..220 {
         let (w, h, dpi) = if second % 13 < 8 {

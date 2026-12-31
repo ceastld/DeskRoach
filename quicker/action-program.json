@@ -21,7 +21,7 @@
           "value": "cea.deskroach"
         },
         "packageVersion": {
-          "value": "1.1.0"
+          "value": "1.2.0"
         },
         "stopIfFail": {
           "value": "1"
@@ -35,7 +35,7 @@
       "stepRunnerKey": "sys:run",
       "inputParams": {
         "path": {
-          "value": "$=var exe = Path.Combine({packagePath}, \"DeskRoach.exe\");\nif (!System.IO.File.Exists(exe))\n    throw new InvalidOperationException(\"依赖校验失败，未找到 DeskRoach.exe。请重新下载桌面小强依赖。\");\nreturn exe;"
+          "value": "$=var exe = Path.Combine({packagePath}, \"DeskRoach.exe\");\nif (!System.IO.File.Exists(exe))\n    throw new InvalidOperationException(\"依赖校验失败，未找到 DeskRoach.exe。请重新下载桌面宠物依赖。\");\nreturn exe;"
         },
         "waitExit": {
           "value": "0"

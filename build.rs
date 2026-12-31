@@ -6,8 +6,8 @@ fn main() {
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         winresource::WindowsResource::new()
             .set_icon("assets/roach.ico")
-            .set("FileDescription", "桌面小强 · DeskRoach")
-            .set("ProductName", "桌面小强")
+            .set("FileDescription", "桌面宠物 · DeskRoach")
+            .set("ProductName", "桌面宠物")
             .set("OriginalFilename", "DeskRoach.exe")
             .compile()
             .expect("Windows SDK resource compiler (rc.exe) required");

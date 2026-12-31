@@ -98,7 +98,11 @@ fn position(anchor: V, bounds: V) -> V {
 impl Scene {
     pub fn set_count(&mut self, count: usize) {
         self.count = count.clamp(1, 12);
+        self.start_count = self.count;
         self.animals.clear();
+        self.remains.clear();
+        self.trail.clear();
+        self.kill_pending = false;
         self.broods = 0;
         self.cycle = Cycle::Waiting(2.2);
         self.manual = false;
@@ -132,7 +136,7 @@ impl Scene {
     pub fn can_pair(&self) -> bool {
         matches!(self.cycle, Cycle::Waiting(_))
             && self.count < self.limit
-            && self.adults() >= 2
+            && self.has_partners()
             && !self.manual
     }
     pub fn pair_now(&mut self) {
@@ -146,7 +150,9 @@ impl Scene {
             Cycle::Hatching(_) => "正在孵化",
             _ if self.manual => "正在配对",
             _ if self.count >= self.limit => "已达上限",
-            _ if self.adults() < 2 => "等待成虫",
+            _ if self.count == 0 => "可重设数量",
+            _ if self.animals.iter().any(|a| a.feeding.is_some()) => "同类取食",
+            _ if !self.has_partners() => "等待同种成虫",
             _ if self.breeding => "寻找伴侣",
             _ => "",
         }
@@ -160,7 +166,7 @@ impl Scene {
                 continue;
             }
             for (j, b) in self.animals[..i].iter().enumerate() {
-                if b.pose.maturity < 1.0 {
+                if b.pose.maturity < 1.0 || a.pose.species != b.pose.species {
                     continue;
                 }
                 let delta = b.pose.center - a.pose.center;
@@ -217,6 +223,7 @@ impl Scene {
 
     fn lay(&mut self, p: Pair, scale: f32) -> Cycle {
         self.broods += 1;
+        let species = self.animals[p.ids[0]].pose.species;
         let mut mean = 0.0;
         for id in p.ids {
             let a = &mut self.animals[id];
@@ -229,6 +236,7 @@ impl Scene {
             anchor: p.anchor,
             base_len: mean,
             egg: Egg {
+                species,
                 center: p.center,
                 heading: p.angle + 0.22,
                 length: 0.37 * mean * scale,
@@ -240,13 +248,17 @@ impl Scene {
     }
 
     fn hatch_one(&mut self, n: &mut Nest, scale: f32) {
-        self.add(scale);
+        let species = n.egg.species;
+        self.add(scale, species);
         let baby = self.animals.last_mut().unwrap();
         let p = &mut baby.pose;
         // Siblings inherit roughly the parents' average size. Variation in
         // size, tint and growth time keeps each brood from moving in lockstep.
         let variation = baby.motion.phase / TAU;
-        baby.base_len = (n.base_len * (0.87 + variation * 0.26)).clamp(54.0, 86.0);
+        let factor = species.relative_size();
+        baby.base_len =
+            (n.base_len * (0.87 + variation * 0.26)).clamp(54.0 * factor, 86.0 * factor);
+        baby.life_left = 155.0 + variation * 55.0;
         baby.grow_seconds = 28.0 + 8.0 * variation;
         let len = baby.base_len * scale;
         baby.canvas = Pose::size_for(len);
@@ -293,7 +305,7 @@ impl Scene {
                     self.bounds,
                 );
                 p.elapsed += dt;
-                if p.disturbed(&self.animals, mouse) || p.elapsed > 8.0 {
+                if p.disturbed(&self.animals, mouse) || p.elapsed > 10.0 {
                     for id in p.ids {
                         self.animals[id].motion.scatter();
                     }

@@ -1,6 +1,7 @@
 //! Windows shell. The owner thread creates and destroys every HWND and GDI object.
 //! The window procedure never borrows the scene, even inside a nested menu loop.
 use crate::Scene;
+use deskroach::Species;
 use rayon::prelude::*;
 use std::{
     cell::Cell,
@@ -34,6 +35,13 @@ const EXIT: usize = 4;
 const BREEDING: usize = 6;
 const PAIR_NOW: usize = 7;
 const ACROSS_SCREENS: usize = 8;
+const AGING: usize = 9;
+const FEEDING: usize = 10;
+const EXPIRE_ONE: usize = 11;
+const CLEAR_REMAINS: usize = 12;
+const KIND: usize = 400;
+const MIX: usize = 404;
+const ADD: usize = 410;
 const COUNT: usize = 100;
 const SIZE_BASE: usize = 200;
 const LIMIT_BASE: usize = 300;
@@ -235,7 +243,7 @@ impl Layer {
                     | WS_EX_NOACTIVATE
                     | WS_EX_TOOLWINDOW,
                 SPRITE,
-                w!("桌面小强"),
+                w!("桌面宠物"),
                 WS_POPUP,
                 0,
                 0,
@@ -467,6 +475,8 @@ impl Drop for Menu {
 // formatting text or messaging Explorer on every animation frame.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Population {
+    kind: &'static str,
+    bodies: usize,
     adults: usize,
     young: usize,
     stage: &'static str,
@@ -481,6 +491,8 @@ impl Population {
             stage => stage,
         };
         Self {
+            kind: scene.species_name(),
+            bodies: scene.remains_count(),
             adults,
             young: scene.count - adults,
             stage,
@@ -488,9 +500,14 @@ impl Population {
     }
 
     fn summary(self) -> String {
+        let dead = if self.bodies > 0 {
+            format!(" · 残骸 {}", self.bodies)
+        } else {
+            String::new()
+        };
         format!(
-            "成虫 {} 只 · 幼虫 {} 只 · {}",
-            self.adults, self.young, self.stage
+            "{} · 成体 {} · 幼体 {}{} · {}",
+            self.kind, self.adults, self.young, dead, self.stage
         )
     }
 }
@@ -514,7 +531,7 @@ impl Controller {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             name,
-            w!("桌面小强"),
+            w!("桌面宠物"),
             WS_POPUP,
             0,
             0,
@@ -567,7 +584,7 @@ impl Controller {
         let state = if scene.paused {
             "已暂停"
         } else {
-            "爬行中"
+            "活动中"
         };
         let toggle = if scene.paused { "继续" } else { "暂停" };
         let quit = if self.hotkey {
@@ -576,7 +593,7 @@ impl Controller {
             "快捷键已占用，再次启动可退出"
         };
         let label = format!(
-            "桌面小强 · {} 只 · {state}\n{}\n左键{toggle}，右键菜单\n{quit}",
+            "桌面宠物 · {} 只 · {state}\n{}\n左键{toggle}，右键菜单\n{quit}",
             scene.count,
             self.population.summary()
         );
@@ -607,14 +624,35 @@ impl Controller {
         menu.add(0, &population.summary(), MF_GRAYED)?;
         menu.add(0, "", MF_SEPARATOR)?;
         let toggle = if scene.paused {
-            "继续爬行(&P)"
+            "继续活动(&P)"
         } else {
             "暂停并隐藏(&P)"
         };
         menu.add(PAUSE, toggle, MF_STRING)?;
+        let kinds = Menu::new()?;
+        for (i, k) in Species::ALL.iter().enumerate() {
+            kinds.add(KIND + i, k.label(), checked(scene.selection() == Some(*k)))?;
+        }
+        kinds.add(0, "", MF_SEPARATOR)?;
+        kinds.add(MIX, "四种混养", checked(scene.selection().is_none()))?;
+        menu.submenu(&format!("切换宠物 · {}(&T)", scene.species_name()), kinds)?;
+        let extra = Menu::new()?;
+        for (i, kind) in Species::ALL.iter().enumerate() {
+            let title = format!("{}    已有 {} 只", kind.label(), scene.population_of(*kind));
+            extra.add(
+                ADD + i,
+                &title,
+                if scene.can_add() {
+                    MF_STRING
+                } else {
+                    MF_GRAYED
+                },
+            )?;
+        }
+        menu.submenu("添加一只(&A)", extra)?;
         menu.add(SCATTER, "炸窝(&S)", MF_STRING)?;
         menu.add(FLEE, "躲避鼠标(&M)", checked(scene.flee))?;
-        menu.add(ACROSS_SCREENS, "跨屏爬行(&D)", checked(across))?;
+        menu.add(ACROSS_SCREENS, "跨屏活动(&D)", checked(across))?;
         menu.add(0, "", MF_SEPARATOR)?;
         menu.add(BREEDING, "自动繁殖(&B)", checked(scene.breeding))?;
         menu.add(
@@ -635,12 +673,37 @@ impl Controller {
             )?;
         }
         menu.submenu(&format!("繁殖上限 · {} 只(&L)", scene.limit), limit)?;
+        if scene.selection().is_none() || scene.selection() == Some(Species::Roach) {
+            let life = Menu::new()?;
+            life.add(AGING, "自然死亡", checked(scene.aging))?;
+            life.add(FEEDING, "同类取食", checked(scene.scavenging))?;
+            life.add(0, "", MF_SEPARATOR)?;
+            life.add(
+                EXPIRE_ONE,
+                "模拟一只死亡",
+                if scene.can_expire() {
+                    MF_STRING
+                } else {
+                    MF_GRAYED
+                },
+            )?;
+            life.add(
+                CLEAR_REMAINS,
+                "清理残骸",
+                if population.bodies > 0 {
+                    MF_STRING
+                } else {
+                    MF_GRAYED
+                },
+            )?;
+            menu.submenu("蟑螂生命周期", life)?;
+        }
         menu.add(0, "", MF_SEPARATOR)?;
         let count = Menu::new()?;
         for n in [1, 2, 3, 6, 12] {
             count.add(
                 COUNT + n,
-                &format!("{n} 只成虫"),
+                &format!("{n} 只成体"),
                 checked(n == scene.count && population.young == 0),
             )?;
         }
@@ -791,6 +854,21 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
                         scene.scatter();
                     }
                     BREEDING => scene.set_breeding(!scene.breeding),
+                    AGING => scene.aging = !scene.aging,
+                    FEEDING => scene.scavenging = !scene.scavenging,
+                    EXPIRE_ONE if scene.can_expire() => {
+                        scene.paused = false;
+                        scene.expire_one();
+                    }
+                    CLEAR_REMAINS => scene.clear_remains(),
+                    id if (KIND..=MIX).contains(&id) => {
+                        scene.select(Species::ALL.get(id - KIND).copied());
+                        scene.paused = false;
+                    }
+                    id if (ADD..ADD + Species::ALL.len()).contains(&id) && scene.can_add() => {
+                        scene.add_one(Species::ALL[id - ADD]);
+                        scene.paused = false;
+                    }
                     ACROSS_SCREENS => {
                         across = !across;
                         REFRESH_MONITOR.set(true);
