@@ -69,7 +69,7 @@
 
 ## 重新构建
 
-每次推送到 main 后，[Windows CI](https://github.com/ceastld/DeskRoach/actions/workflows/ci.yml) 都会测试并保留 Windows x64 制品。发布时直接使用该次构建，操作步骤见[发布流程](RELEASE.md)。
+每次推送到 main 后，[Windows CI](https://github.com/ceastld/DeskRoach/actions/workflows/ci.yml) 都会测试并保留 Windows x64 制品。发布时可由本机脚本触发 GitHub Release 并用现有 Quicker 登录分发同一份 ZIP，详见[发布流程](RELEASE.md)。
 
 在 Windows x64 上安装 Rust MSVC 工具链、Visual Studio 的 C++ 构建工具及 Windows SDK。已在 Rust 1.90.0 上测试。第一次构建时 Cargo 会下载锁定的依赖。在本目录运行以下 PowerShell 命令。
 

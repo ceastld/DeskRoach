@@ -35,6 +35,8 @@ jobs:
           "DeskRoach $($p.version) / $($p.platform) / $($p.commit)" >> $env:GITHUB_STEP_SUMMARY
           "EXE SHA-256 $($p.exeSha256)" >> $env:GITHUB_STEP_SUMMARY
           "ZIP SHA-256 $($p.zipSha256)" >> $env:GITHUB_STEP_SUMMARY
+      - name: Test local release safeguards offline
+        run: ./tests/local-release.ps1 -Exe target/publication/DeskRoach.exe
       - name: Keep the verified files for release
         if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

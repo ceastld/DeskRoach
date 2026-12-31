@@ -15,7 +15,28 @@ PR 和 main 推送都会在 Windows 上用 Rust 1.90.0 检查格式、Clippy、�
 | `SHA256SUMS.txt` | EXE 和 ZIP 的 SHA-256 |
 | `release.json` | 提交号、平台、版本、文件名和两项摘要 |
 
-## 2. 验证候选版本
+## 2. 从本机发版（推荐）
+
+在 Windows 上使用 PowerShell 7.4 或更高版本，沿用 `gh` 和独立 `quicker` CLI 的现有登录。CI 负责构建和发布 GitHub Release，只有 Quicker 上传在本机执行。这条路径无需设置仓库 Secrets。
+
+等 main 的 Windows CI 成功后，在对应提交的仓库根目录执行。下面的 `1.2.1` 仅为版本号示例。
+
+```powershell
+# 默认只进行预检。未发布的包会调用 quicker dep upload --dry-run
+pwsh ./scripts/Release.ps1 -Version 1.2.1
+
+# 正式发布，会自动执行相同的预检
+pwsh ./scripts/Release.ps1 -Version 1.2.1 -Mode Publish
+
+# 只回读已发布的 GitHub 和 Quicker 文件，不会尝试补传
+pwsh ./scripts/Release.ps1 -Version 1.2.1 -Mode Verify
+```
+
+脚本先核对当前提交的 CI 制品和 Quicker 同名包。正式发布时自动触发 `github` 模式，等待本次工作流成功，再下载公开的四份附件，核对标签、版本和摘要，最后用本机 Quicker CLI 上传同一份 ZIP。已有公开 Release 时会复用并核验。若 ZIP 与已发布的同版本包不同，预检会中止。当前预览代码沿用 1.2.0 时出现该提示是预期行为。
+
+每次操作的制品和回执保存在 `target/local-release/<本次目录>/`，不写入仓库。若 GitHub 已公开而 Quicker 上传结果不明，先在对应提交执行 `-Mode Verify`，确认缺包后再用 `-Mode Publish` 补传。验证已发布版本无需保留 CI 制品。
+
+## 3. 单独验证 CI 或从网页发布
 
 等当前 main 的 Windows CI 成功。在 Release 页面选择 main，填写三段版本号，按需选择模式。默认的 `verify` 也适合日常演练。
 
@@ -44,7 +65,7 @@ $exe = (Get-Item -LiteralPath "target/publication/$($p.exe)").FullName
 
 本地离线检查打包逻辑时可用 `./scripts/Package.ps1 -Directory target/local-check`，再对同一目录加 `-Verify`。正式流程只接受 main 同一提交成功的 Windows CI 产物，不接收本地重编译的文件。
 
-## 3. 分发与记录
+## 4. 可选的云端 Quicker 分发
 
 GitHub 分发使用工作流内置令牌。只有 `github-and-quicker` 需要以下 [Actions Secrets](https://github.com/ceastld/DeskRoach/settings/secrets/actions)，仅在临时 Windows runner 安装和登录 Quicker CLI 时注入。
 

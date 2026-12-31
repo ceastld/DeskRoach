@@ -6,6 +6,10 @@ on:
         description: Cargo version (X.Y.Z)
         type: string
         required: true
+      expected_commit:
+        description: Optional commit SHA supplied by the local release script
+        type: string
+        required: false
       mode:
         description: Verify only, publish to GitHub, or also upload the Quicker dependency
         type: choice
@@ -39,7 +43,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: ./scripts/Get-CiPackage.ps1 -Version $env:VERSION
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          if ($env:EXPECTED_COMMIT -and $env:EXPECTED_COMMIT -cne $env:GITHUB_SHA) {
+            throw 'main moved after the release was requested.'
+          }
+          ./scripts/Get-CiPackage.ps1 -Version $env:VERSION
       - name: Sign in to the pinned Quicker CLI
         if: inputs.mode == 'github-and-quicker'
         env:
