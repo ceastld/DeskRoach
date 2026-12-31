@@ -52,11 +52,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match mode {
         "mixed" => scene.select(None),
         "spider" => scene.select(Some(deskroach::Species::Spider)),
+        "web" => {
+            scene.select(Some(deskroach::Species::Spider));
+            scene.set_count(1);
+            scene.weave_now();
+        }
         "ant" => scene.select(Some(deskroach::Species::Ant)),
         "fly" => scene.select(Some(deskroach::Species::Fly)),
         "meal" => scene.set_breeding(false),
         "roach" => {}
-        _ => return Err("Use roach, mixed, spider, ant, fly or meal".into()),
+        _ => return Err("Use roach, mixed, spider, web, ant, fly or meal".into()),
     }
     let mut output = if path.ends_with(".mp4") {
         Some(
@@ -97,7 +102,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bg = backdrop();
     let mut out = bg.clone();
     let mut buf = Vec::new();
-    for frame in 0..if output.is_some() { 780 } else { still + 1 } {
+    let duration = if mode == "web" { 36 } else { 13 };
+    for frame in 0..if output.is_some() {
+        60 * duration
+    } else {
+        still + 1
+    } {
         if frame == 84 && mode == "meal" {
             scene.expire_one();
         }
@@ -106,6 +116,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         out.copy_from_slice(&bg);
+        if let Some((n, _)) = scene.web_layer() {
+            buf.resize((n * n) as usize, 0);
+            let (x, y) = scene.paint_web(&mut buf);
+            overlay(&mut out, x, y, n, &buf);
+        }
         for i in 0..scene.layers() {
             let n = scene.size(i);
             buf.resize((n * n) as usize, 0);

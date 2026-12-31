@@ -4,6 +4,7 @@ mod colony;
 mod desktop;
 mod life;
 mod motion;
+mod web;
 
 use art::{Pose, Remains, Shell, V};
 use life::Cycle;
@@ -115,6 +116,7 @@ pub struct Scene {
     seed: u64,
     bounds: V,
     desktop: desktop::Desktop,
+    silk: web::Silk,
     scatter_pending: bool,
 }
 
@@ -143,13 +145,16 @@ impl Scene {
             seed,
             bounds: V(0.0, 0.0),
             desktop: desktop::Desktop::default(),
+            silk: web::Silk::default(),
             scatter_pending: false,
         }
     }
     pub fn set_displays(&mut self, screens: &[(f32, f32, f32, f32)]) {
+        self.silk.layout_changed();
         self.desktop = desktop::Desktop::new(screens);
     }
     pub fn scatter(&mut self) {
+        self.silk.interrupt();
         self.scatter_pending = true;
         self.manual = false;
         if !matches!(self.cycle, Cycle::Hatching(_)) {
@@ -263,6 +268,7 @@ impl Scene {
             self.cycle = Cycle::Waiting(2.2);
         }
         if old.0 > 0.0 && old.1 > 0.0 && (old.0 != w || old.1 != h) {
+            self.silk.layout_changed();
             self.trail.clear();
             for body in &mut self.remains {
                 body.center.0 *= w / old.0;
@@ -291,6 +297,7 @@ impl Scene {
             a.canvas = Pose::size_for(adult_len);
         }
         self.age_colony(dt, scale);
+        self.prepare_web(dt, mouse);
         self.advance_cycle(dt, scale, mouse);
         self.assign_food(dt, mouse);
         self.ant_paths(dt);
@@ -308,6 +315,9 @@ impl Scene {
                     .route(p.center, target, p.length)
                     .unwrap_or(p.center);
                 m.meet(dt, (w, h, p.length), target, face);
+            } else if self.silk.owns(a.id) {
+                self.silk
+                    .advance(m, p.length, dt, &self.desktop, self.bounds);
             } else {
                 m.step(dt, w, h, p.length, mouse);
             }
@@ -353,8 +363,10 @@ impl Scene {
                 if dist2 > (a.pose.length + b.pose.length).powi(2) * 0.38 {
                     continue;
                 }
-                let fixed_a = self.cycle.is_partner(i) || a.feeding.is_some();
-                let fixed_b = self.cycle.is_partner(j) || b.feeding.is_some();
+                let fixed_a =
+                    self.cycle.is_partner(i) || a.feeding.is_some() || self.silk.owns(a.id);
+                let fixed_b =
+                    self.cycle.is_partner(j) || b.feeding.is_some() || self.silk.owns(b.id);
                 if fixed_a && fixed_b {
                     continue;
                 }

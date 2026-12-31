@@ -10,6 +10,15 @@
 
 **1.2.1**　狼蛛、黑园蚁和家蝇换上了独立的微距纹理，苍蝇比上一版预览稍大。少数蜘蛛长大后，伸开腿能有一只蟑螂那么长。[查看更新内容](release-notes/1.2.1.md)
 
+**开发版新增角落织网**。上方的 1.2.1 和 Quicker 动作尚未包含此功能。用 `pwsh ./build.ps1 -SpiderPreview` 构建单只蜘蛛预览版，启动后它会直接找角落织网。
+
+<details>
+<summary>查看蜘蛛搭网、牵丝和回到网心的加速动图</summary>
+
+![蜘蛛在屏幕右上角逐步织出一张网](assets/web.gif)
+
+</details>
+
 <details>
 <summary>查看四种宠物同屏活动的动图（包含写实蜘蛛和昆虫）</summary>
 
@@ -36,6 +45,7 @@
 | 右键 → 切换宠物 | 重新开始单独饲养或四种混养。默认混养时每种 2 只 |
 | 右键 → 添加一只 | 保留当前群体，添加指定物种。子菜单显示各物种的数量 |
 | 右键 → 自动繁殖 | 默认开启。关闭后会完成正在进行的这一窝，已有幼虫也会继续长大 |
+| 右键 → 蜘蛛织网（开发版） | 蜘蛛和混养模式下可开关自动织网、立即织网或清除蛛网 |
 | 右键 → 立即配对 | 让两只同种成体配对一次。关闭自动繁殖后也可使用 |
 | 右键 → 繁殖上限 | 6、12 或 24 只，默认 24 只。调低上限会限制新出生的数量，保留已有个体 |
 | 右键 → 跨屏活动 | 默认开启。关闭后只在启动时鼠标所在的屏幕上活动 |
@@ -58,6 +68,12 @@
 - **蟑螂**会贴边、躲藏、受惊逃跑。老去后翻肚蜷腿，附近的成年蟑螂有机会过来取食。没有被吃掉的残骸会在约 16 秒后消失。
 
 自然死亡和同类取食仅作用于蟑螂，默认都开启。只会取食已经死亡的同类。想直接查看效果，可点「蟑螂生命周期 → 模拟一只死亡」。想把群体保持在固定数量，可同时关闭自然死亡和自动繁殖。最后一只死亡后，可以用「添加一只」或「重设数量」重新开始。
+
+## 角落织网（开发版）
+
+有空闲成年蜘蛛时，程序会优先挑选它能走到的上方外角，避开两台显示器的接缝。蜘蛛先搭框架，再来回拉出辐射丝，最后从外到内绕圈。它会在网心停留几秒，离开后网再保留约 48 秒，最后淡出。桌面上同时最多有一张网，鼠标可以点穿。
+
+想马上看，可以右键托盘图标，选择「蜘蛛织网 → 立即织网」。关闭「自动织网」仍可手动织一次。点「清除蛛网」可立即中止并移除蛛网。开启「躲避鼠标」时，鼠标靠近会惊走蜘蛛，扫过织好的网心会让蛛丝轻颤。暂停时蛛网和宠物一起隐藏，继续后恢复。切换物种、重设数量或更改显示布局会清理旧网。
 
 ## 观察一窝小强
 
@@ -97,6 +113,7 @@ cargo clippy --all-targets --locked -- -D warnings
 .\tests\windows-breeding.ps1 -Exe (Get-Item -LiteralPath '.\target\release\deskroach.exe').FullName
 .\tests\windows-displays.ps1 -Exe (Get-Item -LiteralPath '.\target\release\deskroach.exe').FullName
 .\tests\windows-species.ps1 -Exe (Get-Item -LiteralPath '.\target\release\deskroach.exe').FullName
+.\tests\windows-web.ps1 -Exe (Get-Item -LiteralPath '.\target\release\deskroach.exe').FullName
 ```
 
 下面的 13 秒离屏预览使用程序本身的运动和绘图代码，采用浅色背景，模拟 185% 显示缩放，展示第一次配对和孵化。导出 MP4 需要 FFmpeg，导出 PNG 和直接运行桌面程序均无需 FFmpeg。导出时请使用新的文件名。
@@ -105,6 +122,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo run --release --locked --example preview -- demo.mp4 28 1.85
 cargo run --release --locked --example preview -- still.png 28 1.85 530
 cargo run --release --locked --example preview -- mixed.mp4 70 1.8 0 mixed
+cargo run --release --locked --example preview -- web.mp4 28 2 0 web
 cargo run --release --locked --example preview -- meal.mp4 8 2 0 meal
 ```
 
@@ -114,6 +132,7 @@ cargo run --release --locked --example preview -- meal.mp4 8 2 0 meal
 - `src/life.rs` 负责挑选配对个体、相遇、孵化和成长节奏。
 - `src/colony.rs` 管理混养、蚂蚁气味轨迹、蟑螂寿命和同类取食。
 - `src/desktop.rs` 计算显示器连接关系，处理真实边界、屏幕间的空隙和跨屏路径。
+- `src/web.rs` 控制蜘蛛选角、织网、守网以及蛛丝颤动。`src/art/silk.rs` 生成丝线走向并绘制半透明蛛网。
 - `src/art/juvenile.rs` 负责幼虫分节背甲、翅盖过渡和卵鞘破壳。
 - `src/art/cuticle.rs` 负责蚂蚁、苍蝇的体节转动和表面反光。`ant.rs` 和 `fly.rs` 分别绘制足、触角和翅膀。
 - `src/lib.rs` 处理个体差异、互相避让、步态与屏幕缩放。

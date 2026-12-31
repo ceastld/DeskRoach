@@ -27,6 +27,7 @@ fn main() {
     if cfg!(feature = "spider-preview") {
         scene.select(Some(deskroach::Species::Spider));
         scene.set_count(1);
+        scene.weave_now();
     }
     if let Err(e) = platform::run(scene, test_seconds) {
         let msg: Vec<u16> = e.encode_utf16().chain([0]).collect();

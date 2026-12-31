@@ -22,6 +22,7 @@ use windows_sys::{
 const CONTROL: PCWSTR = w!("DeskRoach.Control.1");
 const TEST_CONTROL: PCWSTR = w!("DeskRoach.Control.1.Test");
 const SPRITE: PCWSTR = w!("DeskRoach.Sprite.1");
+const WEB: PCWSTR = w!("DeskRoach.Web.1");
 const STOP: PCWSTR = w!("Local\\DeskRoach.Quit.618120C8-4AB7-4D14-BF1B-05FBB5189F10");
 const TRAY: u32 = WM_APP + 1;
 const ACTION: u32 = WM_APP + 2;
@@ -39,6 +40,9 @@ const AGING: usize = 9;
 const FEEDING: usize = 10;
 const EXPIRE_ONE: usize = 11;
 const CLEAR_REMAINS: usize = 12;
+const AUTO_WEB: usize = 13;
+const WEAVE_NOW: usize = 14;
+const CLEAR_WEB: usize = 15;
 const KIND: usize = 400;
 const MIX: usize = 404;
 const ADD: usize = 410;
@@ -219,7 +223,7 @@ impl Display {
     }
 }
 
-/// One small, top-down, premultiplied BGRA buffer per animal or egg case.
+/// One small, top-down, premultiplied BGRA buffer per transparent window.
 struct Layer {
     hwnd: HWND,
     dc: HDC,
@@ -227,11 +231,11 @@ struct Layer {
     old: HGDIOBJ,
     pixels: *mut u32,
     side: i32,
-    visible: bool,
+    raise_on_present: bool,
 }
 
 impl Layer {
-    unsafe fn new(module: HINSTANCE, side: i32) -> Result<Self, String> {
+    unsafe fn new(module: HINSTANCE, class: PCWSTR, side: i32) -> Result<Self, String> {
         if !(1..=8192).contains(&side) {
             return Err(format!("无效的绘制尺寸 {side}"));
         }
@@ -242,7 +246,7 @@ impl Layer {
                     | WS_EX_TOPMOST
                     | WS_EX_NOACTIVATE
                     | WS_EX_TOOLWINDOW,
-                SPRITE,
+                class,
                 w!("桌面宠物"),
                 WS_POPUP,
                 0,
@@ -259,7 +263,7 @@ impl Layer {
             old: null_mut(),
             pixels: null_mut(),
             side,
-            visible: false,
+            raise_on_present: true,
         };
         if layer.hwnd.is_null() {
             return Err(error("创建透明窗口失败"));
@@ -345,7 +349,7 @@ impl Layer {
         {
             return Err(error("更新透明窗口失败"));
         }
-        if !self.visible {
+        if self.raise_on_present {
             if SetWindowPos(
                 self.hwnd,
                 HWND_TOPMOST,
@@ -358,7 +362,7 @@ impl Layer {
             {
                 return Err(error("显示透明窗口失败"));
             }
-            self.visible = true;
+            self.raise_on_present = false;
         }
         Ok(())
     }
@@ -388,6 +392,7 @@ impl Drop for Layer {
 struct Painter {
     pool: std::sync::OnceLock<Option<rayon::ThreadPool>>,
     origins: Vec<(i32, i32)>,
+    web: Option<(Layer, u64)>,
 }
 
 impl Painter {
@@ -395,8 +400,47 @@ impl Painter {
         Self {
             pool: std::sync::OnceLock::new(),
             origins: Vec::new(),
+            web: None,
         }
     }
+
+    unsafe fn draw_web(
+        &mut self,
+        module: HINSTANCE,
+        layers: &mut [Layer],
+        scene: &Scene,
+        bounds: RECT,
+    ) -> Result<(), String> {
+        let Some((side, revision)) = scene.web_layer() else {
+            self.web = None;
+            return Ok(());
+        };
+        if self
+            .web
+            .as_ref()
+            .is_some_and(|(layer, _)| layer.side != side)
+        {
+            self.web = None;
+        }
+        let (layer, last) = match &mut self.web {
+            Some(cached) => cached,
+            None => {
+                // The new web enters the topmost band first. Reassert the
+                // pets' position above it once, without touching focus.
+                for sprite in layers {
+                    sprite.raise_on_present = true;
+                }
+                self.web.insert((Layer::new(module, WEB, side)?, revision))
+            }
+        };
+        if layer.raise_on_present || *last != revision {
+            let pos = scene.paint_web(layer.buffer());
+            layer.present(pos, bounds)?;
+            *last = revision;
+        }
+        Ok(())
+    }
+
     unsafe fn draw(
         &mut self,
         layers: &mut [Layer],
@@ -698,6 +742,29 @@ impl Controller {
             )?;
             menu.submenu("蟑螂生命周期", life)?;
         }
+        if matches!(scene.selection(), None | Some(Species::Spider)) {
+            let web = Menu::new()?;
+            web.add(AUTO_WEB, "自动织网", checked(scene.auto_web()))?;
+            web.add(
+                WEAVE_NOW,
+                "立即织网",
+                if scene.can_weave() {
+                    MF_STRING
+                } else {
+                    MF_GRAYED
+                },
+            )?;
+            web.add(
+                CLEAR_WEB,
+                "清除蛛网",
+                if scene.web_layer().is_some() || scene.weaving() {
+                    MF_STRING
+                } else {
+                    MF_GRAYED
+                },
+            )?;
+            menu.submenu("蜘蛛织网", web)?;
+        }
         menu.add(0, "", MF_SEPARATOR)?;
         let count = Menu::new()?;
         for n in [1, 2, 3, 6, 12] {
@@ -818,6 +885,7 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
     }
     let module = GetModuleHandleW(null());
     register(module, SPRITE)?;
+    register(module, WEB)?;
     let mut across = true;
     let mut display = Display::read(None, across)?;
     let mut retry_layout = None;
@@ -892,6 +960,12 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
                         scene.expire_one();
                     }
                     CLEAR_REMAINS => scene.clear_remains(),
+                    AUTO_WEB => scene.set_auto_web(!scene.auto_web()),
+                    WEAVE_NOW if scene.can_weave() => {
+                        scene.paused = false;
+                        scene.weave_now();
+                    }
+                    CLEAR_WEB => scene.clear_web(),
                     id if (KIND..=MIX).contains(&id) => {
                         scene.select(Species::ALL.get(id - KIND).copied());
                         scene.paused = false;
@@ -919,6 +993,7 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
                 }
                 if scene.paused {
                     layers.clear();
+                    painter.web = None;
                 }
                 REFRESH_TRAY.set(true);
                 next = Instant::now();
@@ -932,6 +1007,14 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
         {
             match Display::read(Some(display.home), across) {
                 Ok(updated) => {
+                    // Even an unchanged web may have a new desktop origin.
+                    if display.regions != updated.regions
+                        || display.rect.left != updated.rect.left
+                        || display.rect.top != updated.rect.top
+                        || display.scale != updated.scale
+                    {
+                        painter.web = None;
+                    }
                     if display.regions != updated.regions {
                         scene.set_displays(&updated.regions);
                     }
@@ -966,11 +1049,12 @@ unsafe fn event_loop(mut scene: Scene, test_seconds: Option<f32>) -> Result<(), 
             for i in 0..total {
                 let side = scene.size(i);
                 if i == layers.len() {
-                    layers.push(Layer::new(module, side)?);
+                    layers.push(Layer::new(module, SPRITE, side)?);
                 } else if layers[i].side != side {
-                    layers[i] = Layer::new(module, side)?;
+                    layers[i] = Layer::new(module, SPRITE, side)?;
                 }
             }
+            painter.draw_web(module, &mut layers, &scene, r)?;
             painter.draw(&mut layers, &scene, r)?;
         }
         if REFRESH_TRAY.replace(false) || controller.population != Population::read(&scene) {

@@ -97,6 +97,7 @@ fn position(anchor: V, bounds: V) -> V {
 
 impl Scene {
     pub fn set_count(&mut self, count: usize) {
+        self.silk.reset();
         self.count = count.clamp(1, 12);
         self.start_count = self.count;
         self.animals.clear();
@@ -149,6 +150,7 @@ impl Scene {
             Cycle::Meeting(_) => "正在配对",
             Cycle::Hatching(_) => "正在孵化",
             _ if self.manual => "正在配对",
+            _ if self.weaving() => "蜘蛛正在织网",
             _ if self.count >= self.limit => "已达上限",
             _ if self.count == 0 => "可重设数量",
             _ if self.animals.iter().any(|a| a.feeding.is_some()) => "同类取食",
@@ -158,15 +160,18 @@ impl Scene {
         }
     }
 
-    fn choose_pair(&self, mouse: Option<(f32, f32)>) -> Option<Pair> {
+    fn choose_pair(&self, mouse: Option<(f32, f32)>, manual: bool) -> Option<Pair> {
         let mut best = f32::INFINITY;
         let mut choice = None;
         for (i, a) in self.animals.iter().enumerate() {
-            if a.pose.maturity < 1.0 {
+            if a.pose.maturity < 1.0 || (!manual && self.silk.owns(a.id)) {
                 continue;
             }
             for (j, b) in self.animals[..i].iter().enumerate() {
-                if b.pose.maturity < 1.0 || a.pose.species != b.pose.species {
+                if b.pose.maturity < 1.0
+                    || a.pose.species != b.pose.species
+                    || (!manual && self.silk.owns(b.id))
+                {
                     continue;
                 }
                 let delta = b.pose.center - a.pose.center;
@@ -302,10 +307,16 @@ impl Scene {
                 if self.breeding {
                     t = (t - dt).max(0.0);
                 }
-                let start = std::mem::take(&mut self.manual) || (self.breeding && t <= 0.0);
-                if start {
-                    self.choose_pair(mouse)
-                        .map_or(Cycle::Waiting(1.0), Cycle::Meeting)
+                let manual = std::mem::take(&mut self.manual);
+                if manual || (self.breeding && t <= 0.0) {
+                    if let Some(pair) = self.choose_pair(mouse, manual) {
+                        if pair.ids.iter().any(|&i| self.silk.owns(self.animals[i].id)) {
+                            self.silk.interrupt();
+                        }
+                        Cycle::Meeting(pair)
+                    } else {
+                        Cycle::Waiting(1.0)
+                    }
                 } else {
                     Cycle::Waiting(t)
                 }

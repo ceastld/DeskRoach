@@ -7,6 +7,7 @@ mod limbs;
 mod raster;
 mod remains;
 mod shell;
+pub(crate) mod silk;
 mod spider;
 mod texture;
 

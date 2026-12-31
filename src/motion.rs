@@ -135,6 +135,28 @@ impl Motion {
         self.time_left = 0.0;
     }
 
+    // On silk a spider can sidestep while turning. Steer the body toward
+    // the next junction and tie the gait to actual distance travelled.
+    pub fn spin(&mut self, dt: f32, target: V, length: f32, pace: f32) -> bool {
+        let delta = target - V(self.x, self.y);
+        let distance = delta.dot(delta).sqrt();
+        if distance < 0.002 * length {
+            return true;
+        }
+        let turn = wrap(delta.1.atan2(delta.0) - self.angle).clamp(-17. * dt, 17. * dt);
+        self.angle = wrap(self.angle + turn);
+        self.aim = self.angle;
+        let forward = delta.unit().dot(V::angle(self.angle));
+        let desired = pace * (0.23 + 0.77 * forward.max(0.));
+        self.speed += (desired - self.speed) * (1. - (-31. * dt).exp());
+        let travel = distance.min(self.speed * dt);
+        let step = delta * (travel / distance);
+        self.x += step.0;
+        self.y += step.1;
+        self.advance_gait(travel, turn, length, dt);
+        travel >= distance
+    }
+
     // Used for the parents parting and the staggered emergence of nymphs.
     pub fn depart(&mut self, heading: f32, len: f32, newborn: bool) {
         self.aim = wrap(heading);
