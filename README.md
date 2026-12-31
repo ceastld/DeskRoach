@@ -2,9 +2,9 @@
 
 用 Rust 和 Win32 写的桌面宠物动画。默认从三只蟑螂开始。右键托盘图标，选择「切换宠物 → 四种混养」，就能看到蜘蛛、蚂蚁、苍蝇和蟑螂一起在屏幕上活动。
 
-[下载 Windows x64 单文件版](https://github.com/ceastld/DeskRoach/releases/latest/download/DeskRoach.exe) · [安装 Quicker 动作](https://getquicker.net/Sharedaction?code=dde003ee-e8e6-4edb-9840-5a63b4fb166f) · [版本记录](https://github.com/ceastld/DeskRoach/releases) · [MIT 许可证](LICENSE)
+[下载 Windows x64 版 1.2.0（ZIP）](https://files.getquicker.net/_packages/cea.deskroach/1.2.0/980f552a-dda4-4ead-b283-51184579642f/cea.deskroach_1.2.0.zip) · [安装 Quicker 动作](https://getquicker.net/Sharedaction?code=dde003ee-e8e6-4edb-9840-5a63b4fb166f) · [历史版本](https://github.com/ceastld/DeskRoach/releases) · [MIT 许可证](LICENSE)
 
-双击 **DeskRoach.exe** 即可运行。**按 Ctrl + Alt + Q 或再次双击程序即可退出**。若快捷键已被其他程序占用，可用托盘菜单退出。
+独立使用时，解压后双击 **DeskRoach.exe** 即可运行，无需安装 Quicker。**按 Ctrl + Alt + Q 或再次双击程序即可退出**。若快捷键已被其他程序占用，可用托盘菜单退出。
 
 使用 Quicker 时，首次触发「桌面宠物」（原「桌面小强」）会自动下载程序，之后复用本机缓存。再次触发动作即可退出。已安装旧版时，更新原动作即可。
 
