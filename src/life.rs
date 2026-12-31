@@ -259,23 +259,27 @@ impl Scene {
         let species = n.egg.species;
         self.add(scale, species);
         let baby = self.animals.last_mut().unwrap();
-        let p = &mut baby.pose;
         // Siblings inherit roughly the parents' average size. Variation in
         // size, tint and growth time keeps each brood from moving in lockstep.
         let variation = baby.motion.phase / TAU;
         let inherited = n.base_len * (0.87 + variation * 0.26);
         let reference = species.reference_length();
-        baby.base_len = if species == crate::Species::Roach {
-            inherited.clamp(54.0, 86.0)
-        } else {
-            inherited.clamp(0.92 * reference, 1.08 * reference)
-        };
+        // The large morph is decided once per spider in add(). It does not
+        // spread to every offspring of an unusually large parent.
+        if !baby.large_spider() {
+            baby.base_len = if species == crate::Species::Roach {
+                inherited.clamp(54.0, 86.0)
+            } else {
+                inherited.clamp(0.92 * reference, 1.08 * reference)
+            };
+        }
         baby.life_left = 155.0 + variation * 55.0;
         baby.grow_seconds = 28.0 + 8.0 * variation;
         let len = baby.base_len * scale;
         baby.canvas = Pose::size_for(len);
-        p.length = growth(0.0) * len;
-        p.maturity = 0.0;
+        baby.pose.maturity = 0.0;
+        baby.pose.length = baby.current_length(scale);
+        let p = &mut baby.pose;
         let direction =
             n.egg.heading + 1.45 + TAU * n.emerged as f32 / BROOD as f32 + 0.31 * (variation - 0.5);
         p.center = n.egg.center + V::angle(direction) * (n.egg.length * 0.41);
@@ -352,5 +356,47 @@ impl Scene {
                 }
             }
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Species;
+
+    #[test]
+    fn large_spiderlings_hatch_small_then_grow_without_resizing_the_bitmap() {
+        let seed = (0..1024)
+            .find(|&i| Species::Spider.adult_length(0, i) >= 31.)
+            .unwrap();
+        let mut scene = Scene::new(seed);
+        scene.bounds = V(1920., 1080.);
+        scene.set_breeding(false);
+        let mut nest = Nest {
+            anchor: V(0.5, 0.5),
+            base_len: 22.,
+            seconds: INCUBATION,
+            emerged: 0,
+            egg: Egg {
+                species: Species::Spider,
+                center: V(960., 540.),
+                heading: 0.,
+                length: 8.,
+                progress: 1.,
+            },
+        };
+        scene.hatch_one(&mut nest, 1.);
+        let spider = &scene.animals[0];
+        let mut length = spider.pose.length;
+        let canvas = spider.canvas;
+        assert_eq!(length, 22. * growth(0.));
+        for _ in 0..370 {
+            scene.tick(0.1, 1920., 1080., 1., None);
+            let a = &scene.animals[0];
+            assert!(a.pose.length >= length && a.pose.length - length < 0.2);
+            assert_eq!(a.canvas, canvas);
+            length = a.pose.length;
+        }
+        assert!((31.0..=34.0).contains(&length));
     }
 }

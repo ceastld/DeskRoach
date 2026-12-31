@@ -4,7 +4,7 @@
 
 ## 1. 准备版本
 
-正式发版时将 `Cargo.toml` 的包版本递增为 `X.Y.Z`，运行 `cargo check` 并一并提交 `Cargo.lock`。已通过 Quicker 分发的 1.2.0 保留原包。新版本必须高于 1.2.0。发布标签统一用 `vX.Y.Z`，由 Release 流程生成。
+正式发版时将 `Cargo.toml` 的包版本递增为 `X.Y.Z`，运行 `cargo check` 并一并提交 `Cargo.lock`。已通过 Quicker 分发的 1.2.0 保留原包。新版本必须高于 1.2.0。可在 `release-notes/X.Y.Z.md` 写入本版更新说明。发布标签统一用 `vX.Y.Z`，由 Release 流程生成。
 
 PR 和 main 推送都会在 Windows 上用 Rust 1.90.0 检查格式、Clippy、锁定依赖的测试和打包。只有 main 推送才保留可分发的制品，保留期 30 天。CI 构建常规版，单只蜘蛛预览版仅供调试。
 
@@ -32,7 +32,7 @@ pwsh ./scripts/Release.ps1 -Version 1.2.1 -Mode Publish
 pwsh ./scripts/Release.ps1 -Version 1.2.1 -Mode Verify
 ```
 
-脚本先核对当前提交的 CI 制品和 Quicker 同名包。正式发布时自动触发 `github` 模式，等待本次工作流成功，再下载公开的四份附件，核对标签、版本和摘要，最后用本机 Quicker CLI 上传同一份 ZIP。已有公开 Release 时会复用并核验。若 ZIP 与已发布的同版本包不同，预检会中止。当前预览代码沿用 1.2.0 时出现该提示是预期行为。
+脚本先核对当前提交的 CI 制品和 Quicker 同名包。正式发布时自动触发 `github` 模式，等待本次工作流成功，再下载公开的四份附件，核对标签、版本和摘要，最后用本机 Quicker CLI 上传同一份 ZIP。已有公开 Release 时会复用并核验。若 ZIP 与已发布的同版本包不同，预检会中止。
 
 每次操作的制品和回执保存在 `target/local-release/<本次目录>/`，不写入仓库。若 GitHub 已公开而 Quicker 上传结果不明，先在对应提交执行 `-Mode Verify`，确认缺包后再用 `-Mode Publish` 补传。验证已发布版本无需保留 CI 制品。
 
@@ -46,16 +46,16 @@ pwsh ./scripts/Release.ps1 -Version 1.2.1 -Mode Verify
 | `github` | 检查制品，创建 GitHub 草稿，下载并比对全部附件，再公开并核对标签 |
 | `github-and-quicker` | 增加 Quicker 官方依赖预检。草稿附件核对后上传同一份 ZIP，回读核验后公开 GitHub Release |
 
-命令行也可以运行演练。将 `1.2.0` 换成当前版本。
+命令行也可以运行演练。将 `1.2.1` 换成当前版本。
 
 ```powershell
-gh workflow run release.yml --ref main -f version=1.2.0 -f mode=verify
+gh workflow run release.yml --ref main -f version=1.2.1 -f mode=verify
 ```
 
 需要验证真实桌面时，在对应提交的干净工作树使用以下命令。下载目录须为空且尚未创建。窗口测试会短暂显示桌面宠物并自动退出。双屏测试要求相邻的两块横向排列的显示器。
 
 ```powershell
-$p = ./scripts/Get-CiPackage.ps1 -Version 1.2.0
+$p = ./scripts/Get-CiPackage.ps1 -Version 1.2.1
 $exe = (Get-Item -LiteralPath "target/publication/$($p.exe)").FullName
 ./tests/windows-smoke.ps1 -Exe $exe
 ./tests/windows-species.ps1 -Exe $exe

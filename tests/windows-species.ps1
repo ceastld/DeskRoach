@@ -11,11 +11,12 @@ if ($probe.Attributes -band 0x441400) { throw 'Expected a local test helper.' }
     [DeskRoachProbe]::Command($child, $ctrl, 401)
     # The probe sums three window widths. Each has four pixels of padding
     # plus rounding, so allow a small margin around the body-length ratios.
-    $spiders = Wait-DeskRoachState 3 -MinWidth ($initial.Width * 0.30) -MaxWidth ($initial.Width * 0.37)
+    # A rare large adult can have a body length of up to 34 logical pixels.
+    $spiders = Wait-DeskRoachState 3 -MinWidth ($initial.Width * 0.30) -MaxWidth ($initial.Width * 0.54)
     [DeskRoachProbe]::Command($child, $ctrl, 402)
     $ants = Wait-DeskRoachState 3 -MinWidth ($initial.Width * 0.105) -MaxWidth ($initial.Width * 0.17)
     [DeskRoachProbe]::Command($child, $ctrl, 403)
-    $flies = Wait-DeskRoachState 3 -MinWidth ($initial.Width * 0.172) -MaxWidth ($initial.Width * 0.23)
+    $flies = Wait-DeskRoachState 3 -MinWidth ($initial.Width * 0.197) -MaxWidth ($initial.Width * 0.25)
     Write-Output "PASS species widths $($initial.Width) -> $($spiders.Width) -> $($ants.Width) -> $($flies.Width)"
     [DeskRoachProbe]::Command($child, $ctrl, 404)
     $mixed = Wait-DeskRoachState 8

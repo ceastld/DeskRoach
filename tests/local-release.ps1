@@ -36,7 +36,7 @@ function gh {
         return @{object = @{type = 'commit'; sha = $sha}} | ConvertTo-Json
     }
     if (($args[0..1] -join ' ') -eq 'release view') {
-        return '{"isDraft":false,"assets":[1,2,3,4]}'
+        return @{isDraft=$false; isPrerelease=($caseData.test -eq 'prerelease'); assets=@(1,2,3,4)} | ConvertTo-Json
     }
     if (($args[0..1] -join ' ') -notin 'run download','release download' -or $args[-2] -ne '--dir') {
         throw 'Unexpected gh command.'
@@ -113,6 +113,7 @@ try {
     Test-LocalRelease bad-version @{Version=($version + '1')} '' 'Requested version'
     Test-LocalRelease conflict @{Version=$version;Mode='Publish'} 'find' 'published ZIP differs'
     Test-LocalRelease bad-tag @{Version=$version;Mode='Verify'} '' 'exact local tag commit'
+    Test-LocalRelease prerelease @{Version=$version;Mode='Verify'} '' 'Expected a public release'
     Test-LocalRelease verify-missing @{Version=$version;Mode='Verify'} 'find' 'No remote package'
     $zip = Get-LocalFixtureFile (Join-Path artifact $p.zip)
     $caseData.remote = [IO.File]::ReadAllBytes($zip.FullName)

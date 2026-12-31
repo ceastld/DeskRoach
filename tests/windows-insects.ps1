@@ -8,7 +8,7 @@ if ($probe.Attributes -band 0x441400) { throw 'Expected a local test helper.' }
     param($child, $ctrl, $initial)
     $ant = $initial.Smallest
     $fly = $initial.Largest
-    if ($fly -le $ant * 1.2 -or $fly -ge $ant * 1.6) {
+    if ($fly -le $ant * 1.45 -or $fly -ge $ant * 1.85) {
         throw "Unexpected ant and fly widths ($ant and $fly)."
     }
     [DeskRoachProbe]::Command($child, $ctrl, 402)

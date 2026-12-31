@@ -30,7 +30,7 @@ impl Species {
         }
     }
     // Logical pixels at 100% scale, excluding legs, wings and antennae.
-    fn adult_length(self, ordinal: usize) -> f32 {
+    fn adult_length(self, ordinal: usize, seed: u64) -> f32 {
         let reference = self.reference_length();
         if self == Self::Roach {
             // Retain the wider range of sizes of the original colony.
@@ -38,14 +38,24 @@ impl Species {
                 reference, 62., 71., 84., 56., 69., 73., 64., 54., 82., 78., 59.,
             ][ordinal % 12];
         }
+        if self == Self::Spider {
+            // A separate draw keeps size independent of motion and spawn
+            // position. About one in 32 reaches a roach-length leg span.
+            let roll = motion::Rng(seed ^ 0xa18c_7de4_456f_290b).uniform(0., 32.);
+            if roll < 1. {
+                return Self::LARGE_SPIDER_MIN + 3. * roll;
+            }
+        }
         reference * [1.0, 0.94, 1.06, 1.08, 0.92, 1.02, 0.96, 1.04][ordinal % 8]
     }
+    const LARGE_SPIDER_MIN: f32 = 31.;
+
     fn reference_length(self) -> f32 {
         match self {
             Self::Roach => 72.0,
             Self::Spider => 22.0,
             Self::Ant => 8.0,
-            Self::Fly => 12.0,
+            Self::Fly => 14.0,
         }
     }
 }
@@ -61,6 +71,25 @@ struct Insect {
     feeding: Option<(V, f32)>,
     id: u64,
     trail_wait: f32,
+}
+
+impl Insect {
+    fn large_spider(&self) -> bool {
+        self.pose.species == Species::Spider && self.base_len >= Species::LARGE_SPIDER_MIN
+    }
+
+    fn current_length(&self, scale: f32) -> f32 {
+        let age = self.pose.maturity;
+        // Large spiders hatch at ordinary size. Extra growth is most
+        // noticeable as they approach maturity, with no sudden size jump.
+        let length = if self.large_spider() {
+            let ordinary = Species::Spider.reference_length();
+            ordinary + (self.base_len - ordinary) * age * age
+        } else {
+            self.base_len
+        };
+        length * scale * life::growth(age)
+    }
 }
 
 pub struct Scene {
@@ -156,7 +185,7 @@ impl Scene {
             .iter()
             .filter(|a| a.pose.species == species)
             .count();
-        let base_len = species.adult_length(ordinal);
+        let base_len = species.adult_length(ordinal, seed);
         let length = base_len * scale;
         let (left, top, right, bottom) = self.desktop.spawn_rect(i, self.bounds);
         let create = |s| {
@@ -250,14 +279,14 @@ impl Scene {
         }
         let mouse = mouse.filter(|_| self.flee);
         for a in &mut self.animals {
+            a.pose.maturity = (a.pose.maturity + dt / a.grow_seconds).min(1.0);
+            a.pose.length = a.current_length(scale);
             let p = &mut a.pose;
             p.center = self.desktop.walkable(V(a.motion.x, a.motion.y));
             a.motion.x = p.center.0;
             a.motion.y = p.center.1;
             a.motion.walls = self.desktop.walls(p.center);
-            p.maturity = (p.maturity + dt / a.grow_seconds).min(1.0);
             let adult_len = a.base_len * scale;
-            p.length = adult_len * life::growth(p.maturity);
             // A growing nymph keeps a single bitmap and HWND for its entire life.
             a.canvas = Pose::size_for(adult_len);
         }
@@ -372,6 +401,35 @@ impl Scene {
 mod tests {
     use super::*;
     #[test]
+    fn unusually_large_spiders_are_rare_and_keep_their_size() {
+        let mut large = 0;
+        for seed in 0..32768 {
+            let length = Species::Spider.adult_length(seed as usize % 8, seed);
+            if length >= Species::LARGE_SPIDER_MIN {
+                assert!((31.0..=34.0).contains(&length));
+                large += 1;
+            } else {
+                assert!((20.0..24.0).contains(&length));
+            }
+        }
+        assert!((900..1150).contains(&large), "{large} large spiders");
+
+        let seed = (0..1024)
+            .find(|&i| Species::Spider.adult_length(0, i) >= Species::LARGE_SPIDER_MIN)
+            .unwrap();
+        let mut s = Scene::new(seed);
+        s.select(Some(Species::Spider));
+        s.set_count(1);
+        for dpi in [1., 2., 1.25, 1.] {
+            s.tick(1. / 60., 2560., 1440., dpi, None);
+            let a = &s.animals[0];
+            assert!(a.large_spider());
+            assert_eq!(a.pose.length, Species::Spider.adult_length(0, seed) * dpi);
+            assert_eq!(a.canvas, a.pose.size());
+        }
+    }
+
+    #[test]
     fn mixed_adults_scale_from_the_same_logical_ruler() {
         let mut s = Scene::new(81);
         s.select(None);
@@ -381,7 +439,7 @@ mod tests {
             for (species, size) in [
                 (Species::Roach, 72.),
                 (Species::Spider, 22.),
-                (Species::Fly, 12.),
+                (Species::Fly, 14.),
                 (Species::Ant, 8.),
             ] {
                 let a = s
@@ -422,7 +480,7 @@ mod tests {
             assert_eq!(s.population_of(species), 5, "failed to hatch: {species:?}");
             for a in &s.animals[2..] {
                 let size = a.base_len / species.reference_length();
-                assert!((0.75..1.2).contains(&size));
+                assert!((0.75..1.2).contains(&size) || a.large_spider());
                 assert!(a.pose.length < a.base_len * s.scale);
                 assert_eq!(a.canvas, Pose::size_for(a.base_len * s.scale));
             }

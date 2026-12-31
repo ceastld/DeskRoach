@@ -38,12 +38,15 @@ $files = @(Get-ChildItem -LiteralPath $dir -File)
 if ($tag -cnotin $existing) {
     if ($Stage -ne 'Draft' -or $hasTag) { throw 'Expected a new tag and draft.' }
     $attachments = $files.FullName
+    $notes = @('--generate-notes')
+    $path = "release-notes/$($p.version).md"
+    if (Test-Path -LiteralPath $path -PathType Leaf) { $notes = @('--notes-file', $path) }
     gh release create $tag --draft --target $p.commit --title "桌面宠物 $($p.version)" `
-        --generate-notes @attachments
+        @notes @attachments
 }
 # A later attempt can resume only from the exact same four files.
-$info = gh release view $tag --json isDraft,targetCommitish,assets,url | ConvertFrom-Json
-if ((!$hasTag -and $info.targetCommitish -cne $p.commit) -or $info.assets.Count -ne $files.Count) {
+$info = gh release view $tag --json isDraft,isPrerelease,targetCommitish,assets,url | ConvertFrom-Json
+if ($info.isPrerelease -or (!$hasTag -and $info.targetCommitish -cne $p.commit) -or $info.assets.Count -ne $files.Count) {
     throw 'Unexpected release target or assets. Inspect the draft before retrying.'
 }
 $check = Join-Path $env:RUNNER_TEMP "readback-$Stage"
@@ -58,7 +61,7 @@ if ($Stage -eq 'Publish') {
     $null = Test-ReleaseRefs
     if ($info.isDraft) { gh release edit $tag --draft=false --latest }
     if (!(Test-ReleaseRefs)) { throw 'Release tag missing.' }
-    $public = gh release view $tag --json isDraft,url | ConvertFrom-Json
-    if ($public.isDraft) { throw 'Release is still a draft.' }
+    $public = gh release view $tag --json isDraft,isPrerelease,url | ConvertFrom-Json
+    if ($public.isDraft -or $public.isPrerelease) { throw 'Expected a public stable release.' }
     "[GitHub Release]($($public.url))" >> $env:GITHUB_STEP_SUMMARY
 }

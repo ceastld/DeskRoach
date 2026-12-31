@@ -2,13 +2,13 @@
 
 用 Rust 和 Win32 写的桌面宠物动画。默认从三只蟑螂开始。右键托盘图标，选择「切换宠物 → 四种混养」，就能看到蜘蛛、蚂蚁、苍蝇和蟑螂一起在屏幕上活动。
 
-[下载 Windows x64 版 1.2.0（ZIP）](https://files.getquicker.net/_packages/cea.deskroach/1.2.0/980f552a-dda4-4ead-b283-51184579642f/cea.deskroach_1.2.0.zip) · [安装 Quicker 动作](https://getquicker.net/Sharedaction?code=dde003ee-e8e6-4edb-9840-5a63b4fb166f) · [历史版本](https://github.com/ceastld/DeskRoach/releases) · [MIT 许可证](LICENSE)
+[下载 Windows x64 版 1.2.1（EXE）](https://github.com/ceastld/DeskRoach/releases/download/v1.2.1/DeskRoach.exe) · [ZIP](https://github.com/ceastld/DeskRoach/releases/download/v1.2.1/cea.deskroach.1.2.1.zip) · [安装 Quicker 动作](https://getquicker.net/Sharedaction?code=dde003ee-e8e6-4edb-9840-5a63b4fb166f) · [历史版本](https://github.com/ceastld/DeskRoach/releases) · [MIT 许可证](LICENSE)
 
-独立使用时，解压后双击 **DeskRoach.exe** 即可运行，无需安装 Quicker。**按 Ctrl + Alt + Q 或再次双击程序即可退出**。若快捷键已被其他程序占用，可用托盘菜单退出。
+独立使用时，下载 EXE 或解压 ZIP 后双击 **DeskRoach.exe** 即可运行，无需安装 Quicker。**按 Ctrl + Alt + Q 或再次双击程序即可退出**。若快捷键已被其他程序占用，可用托盘菜单退出。
 
 使用 Quicker 时，首次触发「桌面宠物」（原「桌面小强」）会自动下载程序，之后复用本机缓存。再次触发动作即可退出。已安装旧版时，更新原动作即可。
 
-**开发版预览**　狼蛛、黑园蚁和家蝇已分别换上新的微距纹理，四种成体按同一比例绘制。下面的混养动图来自开发版。上方的 1.2.0 下载和 Quicker 动作仍使用原来的外观和比例。
+**1.2.1**　狼蛛、黑园蚁和家蝇换上了独立的微距纹理，苍蝇比上一版预览稍大。少数蜘蛛长大后，伸开腿能有一只蟑螂那么长。[查看更新内容](release-notes/1.2.1.md)
 
 <details>
 <summary>查看四种宠物同屏活动的动图（包含写实蜘蛛和昆虫）</summary>
@@ -50,7 +50,7 @@
 
 ## 观察不同物种
 
-开发版在标准大小下以蟑螂 72、蜘蛛 22、苍蝇 12、蚂蚁 8 个逻辑像素为成体的基准体长。体长只量躯干，蜘蛛伸开腿后横跨约 50 个逻辑像素。个体间略有差异，Windows 显示缩放和托盘里的「大小」会让所有物种一起缩放。
+标准大小下，成体的基准体长分别为蟑螂 72、蜘蛛 22、苍蝇 14、蚂蚁 8 个逻辑像素。普通蜘蛛伸开腿约 50 个逻辑像素。每只蜘蛛有约 1/32 的机会长成大个体，成年后躯干长约 31–34 个逻辑像素，腿展可接近蟑螂的体长。Windows 显示缩放和托盘里的「大小」会让所有物种一起缩放。
 
 - **蜘蛛**短距离冲刺后会停伏，偶尔伸前足试探。每条腿单独计算落点、屈伸和投影。幼蛛会从丝质卵囊里钻出来。
 - **蚂蚁**交替迈动六足，用两根触角左右探路，转弯时腹部轻摆。附近的同伴会循着它留下的气味轨迹跟上来。
@@ -104,7 +104,7 @@ cargo clippy --all-targets --locked -- -D warnings
 ```powershell
 cargo run --release --locked --example preview -- demo.mp4 28 1.85
 cargo run --release --locked --example preview -- still.png 28 1.85 530
-cargo run --release --locked --example preview -- mixed.mp4 28 1.8 0 mixed
+cargo run --release --locked --example preview -- mixed.mp4 70 1.8 0 mixed
 cargo run --release --locked --example preview -- meal.mp4 8 2 0 meal
 ```
 

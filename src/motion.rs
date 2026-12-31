@@ -7,11 +7,11 @@ fn wrap(angle: f32) -> f32 {
     (angle + PI).rem_euclid(TAU) - PI
 }
 
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
     // Separate streams even for bugs created with adjacent seeds.
-    fn uniform(&mut self, low: f32, high: f32) -> f32 {
+    pub(super) fn uniform(&mut self, low: f32, high: f32) -> f32 {
         self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);

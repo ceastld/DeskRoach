@@ -71,9 +71,9 @@ try {
     }
 
     # Download the published files even on recovery, without rebuilding.
-    $release = gh release view $tag --repo $repo --json isDraft,assets | ConvertFrom-Json
+    $release = gh release view $tag --repo $repo --json isDraft,isPrerelease,assets | ConvertFrom-Json
     $ref = gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json
-    if ($release.isDraft -or $release.assets.Count -ne 4 -or
+    if ($release.isDraft -or $release.isPrerelease -or $release.assets.Count -ne 4 -or
         $ref.object.type -cne 'commit' -or $ref.object.sha -cne $head) {
         throw 'Expected a public release with four files and the exact local tag commit.'
     }

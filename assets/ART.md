@@ -22,13 +22,13 @@
 
 ## 相对大小
 
-用大型美洲大蠊作为参照，每毫米约对应 1.8 个逻辑像素。选择的是有代表性的成体体长，旨在呈现大小差异。屏幕上的物理尺寸仍取决于显示器和缩放设置。
+用大型美洲大蠊作为参照，每毫米约对应 1.8 个逻辑像素。为方便在桌面上看清苍蝇，绘制时将其体长从 12 个逻辑像素调至 14 个。大型蜘蛛的出现频率是动画设定。屏幕上的物理尺寸仍取决于显示器和缩放设置。
 
 | 体长参考 | 动画基准体长（逻辑像素） |
 | --- | ---: |
 | [佛罗里达大学 · 美洲大蠊](https://edis.ifas.ufl.edu/publication/IN298/pdf) | 72 |
-| [欧洲蜘蛛图鉴 · Trochosa ruricola](https://araneae.nmbe.ch/data/1089/Trochosa_ruricola) | 22 |
-| [佛罗里达大学 · 家蝇](https://entnemdept.ufl.edu/projex/gallery/dl/Beneficial_Arthropods_Parasitoids/TEXT/DIP_House_fly_Musca_domestica.html) | 12 |
+| [欧洲蜘蛛图鉴 · Trochosa ruricola](https://araneae.nmbe.ch/data/1089/Trochosa_ruricola) | 22，少数为 31–34 |
+| [佛罗里达大学 · 家蝇](https://entnemdept.ufl.edu/projex/gallery/dl/Beneficial_Arthropods_Parasitoids/TEXT/DIP_House_fly_Musca_domestica.html) | 14 |
 | [苏塞克斯野生动物信托 · 黑园蚁工蚁](https://sussexwildlifetrust.org.uk/articles/species-of-the-day-black-garden-ant/) | 8 |
 
 ## 美洲大蠊
